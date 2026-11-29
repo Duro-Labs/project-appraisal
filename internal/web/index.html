@@ -34,57 +34,76 @@ textarea{width:100%;min-height:55vh;resize:vertical;font:13px/1.5 ui-monospace,m
 .artifact-row small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .kind{padding:10px 16px 4px;color:var(--muted);font-weight:600;text-transform:capitalize}
 .path{overflow-wrap:anywhere}
+tr.hit td{background:var(--sel)}
 .kind.global{color:var(--accent);border-top:2px solid var(--accent);margin-top:2px}
 .artifact-row.global{border-left:3px solid var(--accent);padding-left:13px}
 .badge{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:6px;font-weight:400}
 </style>
 </head>
 <body>
-<header><strong>Project appraisal</strong><button id="tab-sessions" class="active">Sessions</button><button class="tab-kind" data-kind="memory">Memory</button><button class="tab-kind" data-kind="rule">Rules</button><button class="tab-kind" data-kind="skill">Skills</button><button class="tab-kind" data-kind="hook">Hooks</button><input id="search" placeholder="Search names, paths and contents" hidden><span id="sum" class="n"></span></header>
+<header><strong>Project appraisal</strong><button id="tab-sessions" class="active">Sessions</button><button class="tab-kind" data-kind="memory">Memory</button><button class="tab-kind" data-kind="rule">Rules</button><button class="tab-kind" data-kind="skill">Skills</button><button class="tab-kind" data-kind="hook">Hooks</button><input id="search" placeholder="Filter by name, path, title or content"><span id="sum" class="n"></span></header>
 <main><nav id="tree"></nav><section id="detail"><p class="n">Pick a group.</p></section></main>
 <script>
 const fmt = n => n >= 1e9 ? (n/1e9).toFixed(2)+'B' : n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'k' : String(n);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const label = g => g.Name || g.Suggested || g.ID;
-let groups = [], byId = {}, current = null;
+let groups = [], byId = {}, current = null, stale = 0;
 let tab = 'sessions', kind = 'memory', items = [], selectedArtifact = null, openedArtifact = null, searchTimer;
 
 document.getElementById('tab-sessions').onclick = () => switchTab('sessions');
 document.querySelectorAll('.tab-kind').forEach(el => el.onclick = () => { kind = el.dataset.kind; selectedArtifact = null; switchTab('artifacts'); });
 document.getElementById('search').oninput = () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(loadArtifacts, 180);
+  searchTimer = setTimeout(() => tab === 'artifacts' ? loadArtifacts() : refreshSessions(), 180);
 };
 
 function switchTab(next) {
   tab = next;
   document.getElementById('tab-sessions').classList.toggle('active', tab === 'sessions');
   document.querySelectorAll('.tab-kind').forEach(el => el.classList.toggle('active', tab === 'artifacts' && el.dataset.kind === kind));
-  document.getElementById('search').hidden = tab !== 'artifacts';
   if (tab === 'artifacts') loadArtifacts(); else load();
 }
 
 async function load(data) {
   data = data || await (await fetch('/api/groups')).json();
   if (tab !== 'sessions') return;
-  groups = data.groups; byId = Object.fromEntries(groups.map(g => [g.ID, g]));
-  const total = groups.filter(g => !g.ParentID).reduce((a, g) => a + g.TreeTotal, 0);
-  document.getElementById('sum').textContent = `${groups.length} groups · ${fmt(total)} tokens` + (data.stale ? ` · ${data.stale} stale decisions` : '');
+  groups = data.groups; byId = Object.fromEntries(groups.map(g => [g.ID, g])); stale = data.stale;
+  refreshSessions();
+}
+
+const query = () => document.getElementById('search').value.trim().toLowerCase();
+const has = (q, ...fields) => fields.some(f => String(f ?? '').toLowerCase().includes(q));
+const sessionHit = (s, q) => q && has(q, s.Title, s.Cwd, s.Scope, s.Provider, s.ID);
+const groupHit = (g, q) => !q || has(q, label(g), g.Scope) || g.Sessions.some(s => sessionHit(s, q));
+
+function refreshSessions() {
+  if (tab !== 'sessions') return;
+  const q = query();
+  if (q) {
+    const hits = groups.filter(g => groupHit(g, q));
+    const tokens = hits.reduce((a, g) => a + g.Totals.Total, 0);
+    document.getElementById('sum').textContent = `${hits.length} of ${groups.length} groups match · ${fmt(tokens)} tokens`;
+  } else {
+    const total = groups.filter(g => !g.ParentID).reduce((a, g) => a + g.TreeTotal, 0);
+    document.getElementById('sum').textContent = `${groups.length} groups · ${fmt(total)} tokens` + (stale ? ` · ${stale} stale decisions` : '');
+  }
   renderTree();
   if (current && byId[current]) show(current);
   else document.getElementById('detail').innerHTML = '<p class="n">Pick a group.</p>';
 }
 
 function renderTree() {
-  const out = [];
+  const out = [], q = query();
+  const visible = g => groupHit(g, q) || (g.Children || []).some(id => byId[id] && visible(byId[id]));
   const walk = (g, depth) => {
+    if (!visible(g)) return;
     const roots = g.Sessions.filter(s => !s.Child).length;
     out.push(`<div class="g${g.ID === current ? ' on' : ''}" data-id="${esc(g.ID)}" style="padding-left:${16 + depth * 16}px"><span>${esc(label(g))} <span class="n">(${roots})</span></span><span class="n">${fmt(g.TreeTotal)}</span></div>`);
     (g.Children || []).map(id => byId[id]).filter(Boolean).sort((a, b) => b.TreeTotal - a.TreeTotal).forEach(c => walk(c, depth + 1));
   };
   groups.filter(g => !g.ParentID).forEach(g => walk(g, 0));
   const tree = document.getElementById('tree');
-  tree.innerHTML = out.join('');
+  tree.innerHTML = out.join('') || '<p class="n" style="padding:0 16px">No matching groups.</p>';
   tree.querySelectorAll('.g').forEach(el => el.onclick = () => { current = el.dataset.id; renderTree(); show(current); });
 }
 
@@ -104,7 +123,7 @@ function show(id) {
     .map(o => `<option value="${esc(o.Roots[0])}">${esc(label(o))}</option>`).join('');
   const models = Object.entries(t.ByModel || {}).sort((a, b) => b[1] - a[1])
     .map(([m, n]) => `<tr><td>${esc(m)}</td><td class="r">${fmt(n)}</td></tr>`).join('');
-  const rows = g.Sessions.map(s => `<tr><td>${s.Child ? '' : `<input type="checkbox" value="${esc(s.ID)}">`}</td><td>${s.Child ? '↳ ' : ''}<a href="#" data-s="${esc(s.ID)}">${esc(s.Title || s.ID)}</a></td><td>${esc(s.Provider)}</td><td>${esc((s.Start || '').slice(0, 10))}</td><td class="r">${fmt(s.Tokens)}</td></tr>`).join('');
+  const rows = g.Sessions.map(s => `<tr${sessionHit(s, query()) ? ' class="hit"' : ''}><td>${s.Child ? '' : `<input type="checkbox" value="${esc(s.ID)}">`}</td><td>${s.Child ? '↳ ' : ''}<a href="#" data-s="${esc(s.ID)}">${esc(s.Title || s.ID)}</a></td><td>${esc(s.Provider)}</td><td>${esc((s.Start || '').slice(0, 10))}</td><td class="r">${fmt(s.Tokens)}</td></tr>`).join('');
   document.getElementById('detail').innerHTML = `
     <h2>${esc(label(g))}</h2>
     <p class="n">${esc(g.Scope)} · ${fmt(t.Total)} tokens here, ${fmt(g.TreeTotal)} with nested groups · input ${fmt(t.Input)} · output ${fmt(t.Output)} · cache read ${fmt(t.CacheRead)} · cache write ${fmt(t.CacheWrite)}</p>

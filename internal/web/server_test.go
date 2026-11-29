@@ -22,7 +22,7 @@ func server(t *testing.T) http.Handler {
 	}
 	t.Cleanup(func() { st.Close() })
 	ss := []model.Session{
-		{ID: "claude:a", Provider: "claude", SourcePath: "/f", Title: "A", StartedAt: time.Unix(10, 0), Usage: []model.Usage{{Model: "m", Input: 5}}},
+		{ID: "claude:a", Provider: "claude", SourcePath: "/f", Title: "A", Cwd: "/home/u/Interview/Scalable_Path", StartedAt: time.Unix(10, 0), Usage: []model.Usage{{Model: "m", Input: 5}}},
 		{ID: "claude:b", Provider: "claude", SourcePath: "/f", Title: "B", StartedAt: time.Unix(20, 0), Usage: []model.Usage{{Model: "m", Input: 7}}},
 	}
 	st.ReplaceFile(store.FileRow{Path: "/f", Provider: "claude"}, ss)
@@ -178,5 +178,12 @@ func TestSplitRecipeKeepsRemainderTogether(t *testing.T) {
 	}
 	if !sets["claude:c,claude:d"] || !sets["claude:x,claude:y"] {
 		t.Fatalf("groups = %+v", g.Groups)
+	}
+}
+
+func TestGroupsCarrySessionCwdForFiltering(t *testing.T) {
+	w := do(t, server(t), httptest.NewRequest("GET", "/api/groups", nil))
+	if !strings.Contains(w.Body.String(), `"Cwd":"/home/u/Interview/Scalable_Path"`) {
+		t.Fatalf("session cwd missing from groups: %s", w.Body.String())
 	}
 }

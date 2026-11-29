@@ -29,10 +29,10 @@ type Server struct {
 }
 
 type sessionView struct {
-	ID, Provider, Title, Scope string
-	Start                      time.Time
-	Tokens                     int64
-	Child                      bool
+	ID, Provider, Title, Scope, Cwd string
+	Start                           time.Time
+	Tokens                          int64
+	Child                           bool
 }
 
 type groupView struct {
@@ -101,7 +101,7 @@ func (s *Server) groups(w http.ResponseWriter, r *http.Request) {
 			Roots: g.Roots, Children: g.Children, Totals: g.Totals, TreeTotal: g.TreeTotal, Start: g.Start, End: g.End}
 		for _, id := range g.Sessions {
 			ss := byID[id]
-			v.Sessions = append(v.Sessions, sessionView{ID: id, Provider: ss.Provider, Title: ss.Title, Scope: derived[id].Scope,
+			v.Sessions = append(v.Sessions, sessionView{ID: id, Provider: ss.Provider, Title: ss.Title, Scope: derived[id].Scope, Cwd: ss.Cwd,
 				Start: ss.StartedAt, Tokens: ss.TotalTokens(), Child: ss.ParentID != ""})
 		}
 		views = append(views, v)
