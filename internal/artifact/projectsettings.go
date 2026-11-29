@@ -140,7 +140,7 @@ func loadedBy(item Item) []string {
 	var tools []string
 	for _, provider := range append([]string{item.Provider}, item.Also...) {
 		switch provider {
-		case "Claude", "Codex":
+		case "Claude", "Codex", "Hermes":
 			tools = append(tools, provider)
 		case "Shared":
 			if item.Kind == "hook" || item.Kind == "skill" {

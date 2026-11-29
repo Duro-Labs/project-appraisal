@@ -175,12 +175,12 @@ async function loadArtifacts() {
   items = all.filter(item => item.Kind === kind);
   document.querySelectorAll('.tab-kind').forEach(el => {
     const ofKind = all.filter(item => item.Kind === el.dataset.kind);
-    const global = ofKind.filter(item => item.Global && !item.Off).length;
+    const global = ofKind.filter(item => item.Global && !item.Off && !item.Builtin).length;
     el.textContent = el.textContent.replace(/ \(.*\)$/, '') + ` (${ofKind.filter(item => !item.Global).length}${global ? ` + ${global} global` : ''})`;
   });
-  const local = items.filter(item => !item.Global).length, global = items.filter(item => item.Global && !item.Off).length;
-  const off = items.filter(item => item.Off);
-  document.getElementById('sum').textContent = `${local} matching items · ${global} global, always on` + (off.length ? ` · ${off.length} turned off here` : '');
+  const local = items.filter(item => !item.Global).length, global = items.filter(item => item.Global && !item.Off && !item.Builtin).length;
+  const off = items.filter(item => item.Off), builtin = items.filter(item => item.Builtin && !item.Off);
+  document.getElementById('sum').textContent = `${local} matching items · ${global} global, always on` + (builtin.length ? ` · ${builtin.length} built into the tools` : '') + (off.length ? ` · ${off.length} turned off here` : '');
   renderArtifacts();
   if (selectedArtifact && items.some(item => item.ID === selectedArtifact)) showArtifact(selectedArtifact);
   else { selectedArtifact = null; openedArtifact = null; document.getElementById('detail').innerHTML = `<p class="n">Pick a ${kind === 'memory' ? 'memory file' : kind}.</p>`; }
@@ -189,10 +189,11 @@ async function loadArtifacts() {
 function renderArtifacts() {
   const tree = document.getElementById('tree');
   const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(tools(item))} · ${esc(item.Scope)}${item.Builtin ? ` · ${shipped(item)}` : ''}${!item.Off && item.OffFor ? ` · off for ${esc(Object.keys(item.OffFor).join(', '))} here` : ''}</small></button>`;
-  const global = items.filter(item => item.Global && !item.Off), local = items.filter(item => !item.Global), off = items.filter(item => item.Off);
+  const global = items.filter(item => item.Global && !item.Off && !item.Builtin), local = items.filter(item => !item.Global), off = items.filter(item => item.Off);
+  const builtin = items.filter(item => item.Builtin && !item.Off);
   const out = [];
   if (global.length) {
-    out.push(`<div class="kind global">Always on — global (${global.length})</div>`);
+    out.push(`<div class="kind global">Always on — your global setup (${global.length})</div>`);
     out.push(...global.map(row));
   }
   for (const provider of [...new Set(local.map(item => item.Provider))]) {
@@ -201,6 +202,7 @@ function renderArtifacts() {
     out.push(...matching.map(row));
   }
   if (!local.length) out.push('<p class="n" style="padding:0 16px">No matching items.</p>');
+  if (builtin.length) out.push(`<details class="off"${builtin.some(item => item.ID === selectedArtifact) ? ' open' : ''}><summary>Built into the tools (${builtin.length})</summary>${builtin.map(row).join('')}</details>`);
   if (off.length) out.push(`<details class="off"${off.some(item => item.ID === selectedArtifact) ? ' open' : ''}><summary>Turned off here (${off.length})</summary>${off.map(row).join('')}</details>`);
   tree.innerHTML = out.join('');
   tree.querySelectorAll('.artifact-row').forEach(el => el.onclick = () => { selectedArtifact = el.dataset.id; renderArtifacts(); showArtifact(selectedArtifact); });

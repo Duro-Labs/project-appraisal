@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -114,6 +115,8 @@ func List(cfg Config) ([]Item, error) {
 			add(filepath.Join(dir, name), kind, provider, scope, true, true)
 		}
 	}
+	bundled := hermesBundled(cfg.HermesHome)
+	var skipSkills map[string]bool
 	var addSkills func(dir, provider, scope string, depth int)
 	addSkills = func(dir, provider, scope string, depth int) {
 		if dir == "" || depth > maxSkillDepth {
@@ -133,11 +136,16 @@ func List(cfg Config) ([]Item, error) {
 				addSkills(sub, provider, scope, depth+1)
 				continue
 			}
+			if skipSkills[entry.Name()] {
+				continue
+			}
 			add(skill, "skill", provider, scope, true, false)
 			if canonical, err := filepath.EvalSymlinks(skill); err == nil {
 				if item, ok := items[canonical]; ok && item.Kind == "skill" {
 					item.Name = entry.Name()
-					item.Builtin = shippedBy(cfg, skill)
+					if shipped := shippedBy(cfg, bundled, skill); shipped != "" {
+						item.Builtin = shipped
+					}
 					items[canonical] = item
 				}
 			}
@@ -170,6 +178,13 @@ func List(cfg Config) ([]Item, error) {
 	addSkills(under(cfg.ClaudeHome, "skills"), "Claude", scopeGlobal, 0)
 	addSkills(under(cfg.CodexHome, "skills"), "Codex", scopeGlobal, 0)
 	addSkills(under(cfg.HermesHome, "skills"), "Hermes", scopeGlobal, 0)
+	if external, disabled := hermesSkillConfig(cfg.HermesHome); len(external) > 0 {
+		skipSkills = disabled
+		for _, dir := range external {
+			addSkills(dir, "Hermes", scopeGlobal, 0)
+		}
+		skipSkills = nil
+	}
 	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
 		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
 	}
@@ -359,14 +374,48 @@ func find(cfg Config, id string) (Item, error) {
 	return Item{}, ErrNotFound
 }
 
-func shippedBy(cfg Config, skill string) string {
+func shippedBy(cfg Config, hermesBundled map[string]bool, skill string) string {
 	switch {
+	case cfg.HermesHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.HermesHome, "skills")+string(filepath.Separator)) && hermesBundled[filepath.Base(filepath.Dir(skill))]:
+		return "Hermes"
 	case cfg.CodexHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.CodexHome, "skills", ".system")+string(filepath.Separator)):
 		return "Codex"
 	case cfg.ClaudeHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.ClaudeHome, "skills", "synced")+string(filepath.Separator)):
 		return "claude.ai"
 	}
 	return ""
+}
+
+func hermesBundled(home string) map[string]bool {
+	names := map[string]bool{}
+	body, err := os.ReadFile(under(home, "skills", ".bundled_manifest"))
+	if err != nil {
+		return names
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		if name, _, ok := strings.Cut(line, ":"); ok {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+func hermesSkillConfig(home string) (external []string, disabled map[string]bool) {
+	var config struct {
+		Skills struct {
+			ExternalDirs []string `yaml:"external_dirs"`
+			Disabled     []string `yaml:"disabled"`
+		} `yaml:"skills"`
+	}
+	body, err := os.ReadFile(under(home, "config.yaml"))
+	if err != nil || yaml.Unmarshal(body, &config) != nil {
+		return nil, nil
+	}
+	disabled = map[string]bool{}
+	for _, name := range config.Skills.Disabled {
+		disabled[name] = true
+	}
+	return config.Skills.ExternalDirs, disabled
 }
 
 func glob(pattern string) []string { paths, _ := filepath.Glob(pattern); return paths }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -240,7 +241,11 @@ func TestInventoryLabelsSkillsThatShipWithTheTool(t *testing.T) {
 	write(t, filepath.Join(codex, "skills", ".system", "imagegen", "SKILL.md"), "bundled")
 	write(t, filepath.Join(codex, "skills", "create-pr", "SKILL.md"), "mine")
 	write(t, filepath.Join(claude, "skills", "synced", "u", "docs", "SKILL.md"), "synced")
-	items, err := List(Config{ClaudeHome: claude, CodexHome: codex})
+	hermes := filepath.Join(root, "hermes")
+	write(t, filepath.Join(hermes, "skills", "apple", "apple-notes", "SKILL.md"), "bundled")
+	write(t, filepath.Join(hermes, "skills", "devops", "porting-to-go", "SKILL.md"), "curated")
+	write(t, filepath.Join(hermes, "skills", ".bundled_manifest"), "apple-notes:a969ab89\n")
+	items, err := List(Config{ClaudeHome: claude, CodexHome: codex, HermesHome: hermes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +253,7 @@ func TestInventoryLabelsSkillsThatShipWithTheTool(t *testing.T) {
 	for _, item := range items {
 		got[item.Name] = item.Builtin
 	}
-	want := map[string]string{"imagegen": "Codex", "create-pr": "", "docs": "claude.ai"}
+	want := map[string]string{"imagegen": "Codex", "create-pr": "", "docs": "claude.ai", "apple-notes": "Hermes", "porting-to-go": ""}
 	for name, w := range want {
 		if got[name] != w {
 			t.Errorf("%s builtin = %q, want %q", name, got[name], w)
@@ -286,4 +291,37 @@ func TestSkillLinkedIntoClaudeAndCodexStaysOnForCodex(t *testing.T) {
 		return
 	}
 	t.Fatalf("create-pr missing: %+v", items)
+}
+
+func TestHermesExternalSkillDirsAreGlobalAndKeepLinkedSkillsOn(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, "claude")
+	hermes := filepath.Join(root, "hermes")
+	links := filepath.Join(root, "hermes-skills")
+	project := filepath.Join(root, "p")
+	for _, name := range []string{"create-pr", "continue-codex-session"} {
+		write(t, filepath.Join(claude, "skills", name, "SKILL.md"), name)
+		if err := os.MkdirAll(links, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(claude, "skills", name), filepath.Join(links, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(hermes, "config.yaml"), "skills:\n  external_dirs:\n    - "+links+"\n  disabled:\n    - continue-codex-session\n")
+	write(t, filepath.Join(project, ".claude", "settings.json"), `{"skillOverrides": {"create-pr": "off", "continue-codex-session": "off"}}`)
+	items, err := Search(Config{ClaudeHome: claude, HermesHome: hermes}, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Item{}
+	for _, item := range items {
+		got[item.Name] = item
+	}
+	if pr := got["create-pr"]; !slices.Contains(pr.Also, "Hermes") || pr.Off != "" || pr.OffFor["Claude"] == "" {
+		t.Errorf("create-pr should be loaded by Hermes too and only off for Claude: %+v", pr)
+	}
+	if ccs := got["continue-codex-session"]; slices.Contains(ccs.Also, "Hermes") || ccs.Off == "" {
+		t.Errorf("continue-codex-session is disabled for Hermes, so the Claude switch turns it fully off: %+v", ccs)
+	}
 }
