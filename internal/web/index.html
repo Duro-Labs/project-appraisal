@@ -34,6 +34,9 @@ textarea{width:100%;min-height:55vh;resize:vertical;font:13px/1.5 ui-monospace,m
 .artifact-row small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .kind{padding:10px 16px 4px;color:var(--muted);font-weight:600;text-transform:capitalize}
 .path{overflow-wrap:anywhere}
+.kind.global{color:var(--accent);border-top:2px solid var(--accent);margin-top:2px}
+.artifact-row.global{border-left:3px solid var(--accent);padding-left:13px}
+.badge{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:6px;font-weight:400}
 </style>
 </head>
 <body>
@@ -147,10 +150,12 @@ async function loadArtifacts() {
   const all = data.items || [];
   items = all.filter(item => item.Kind === kind);
   document.querySelectorAll('.tab-kind').forEach(el => {
-    const n = all.filter(item => item.Kind === el.dataset.kind).length;
-    el.textContent = el.textContent.replace(/ \(\d+\)$/, '') + ` (${n})`;
+    const ofKind = all.filter(item => item.Kind === el.dataset.kind);
+    const global = ofKind.filter(item => item.Global).length;
+    el.textContent = el.textContent.replace(/ \(.*\)$/, '') + ` (${ofKind.length - global}${global ? ` + ${global} global` : ''})`;
   });
-  document.getElementById('sum').textContent = `${items.length} matching items`;
+  const global = items.filter(item => item.Global).length;
+  document.getElementById('sum').textContent = `${items.length - global} matching items · ${global} global, always on`;
   renderArtifacts();
   if (selectedArtifact && items.some(item => item.ID === selectedArtifact)) showArtifact(selectedArtifact);
   else { selectedArtifact = null; openedArtifact = null; document.getElementById('detail').innerHTML = `<p class="n">Pick a ${kind === 'memory' ? 'memory file' : kind}.</p>`; }
@@ -158,13 +163,20 @@ async function loadArtifacts() {
 
 function renderArtifacts() {
   const tree = document.getElementById('tree');
+  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(item.Provider)} · ${esc(item.Scope)}</small></button>`;
+  const global = items.filter(item => item.Global), local = items.filter(item => !item.Global);
   const out = [];
-  for (const provider of [...new Set(items.map(item => item.Provider))]) {
-    const matching = items.filter(item => item.Provider === provider);
-    out.push(`<div class="kind">${esc(provider)} (${matching.length})</div>`);
-    out.push(...matching.map(item => `<button class="artifact-row${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(item.Provider)} · ${esc(item.Scope)}</small></button>`));
+  if (global.length) {
+    out.push(`<div class="kind global">Always on — global (${global.length})</div>`);
+    out.push(...global.map(row));
   }
-  tree.innerHTML = out.join('') || '<p class="n" style="padding:0 16px">No matching items.</p>';
+  for (const provider of [...new Set(local.map(item => item.Provider))]) {
+    const matching = local.filter(item => item.Provider === provider);
+    out.push(`<div class="kind">${esc(provider)} (${matching.length})</div>`);
+    out.push(...matching.map(row));
+  }
+  if (!local.length) out.push('<p class="n" style="padding:0 16px">No matching items.</p>');
+  tree.innerHTML = out.join('');
   tree.querySelectorAll('.artifact-row').forEach(el => el.onclick = () => { selectedArtifact = el.dataset.id; renderArtifacts(); showArtifact(selectedArtifact); });
 }
 
@@ -176,7 +188,7 @@ async function showArtifact(id) {
   openedArtifact = data.item;
   const item = data.item;
   document.getElementById('detail').innerHTML = `
-    <h2>${esc(item.Name)}</h2>
+    <h2>${esc(item.Name)}${item.Global ? '<span class="badge">global · always on</span>' : ''}</h2>
     <p class="n">${esc(item.Provider)} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
     <p class="path"><code>${esc(item.Path)}</code></p>
     ${item.Error ? `<p class="n">${esc(item.Error)}</p>` : ''}

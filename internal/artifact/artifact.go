@@ -16,6 +16,9 @@ import (
 const (
 	maxContent    = 256 << 10
 	maxSkillDepth = 2
+
+	scopeGlobal       = "Global"
+	scopeGlobalConfig = "Global config"
 )
 
 var (
@@ -35,7 +38,7 @@ type Item struct {
 	ID, Kind, Provider, Scope, Name, Path, Hash string
 	Size                                        int64
 	Modified                                    time.Time
-	Editable, Deletable                         bool
+	Editable, Deletable, Global                 bool
 	Error                                       string
 }
 
@@ -57,7 +60,8 @@ func List(cfg Config) ([]Item, error) {
 			return
 		}
 		item := Item{ID: idFor(canonical), Kind: kind, Provider: provider, Scope: scope, Name: filepath.Base(path),
-			Path: path, Size: info.Size(), Modified: info.ModTime(), Editable: editable, Deletable: deletable}
+			Path: path, Size: info.Size(), Modified: info.ModTime(), Editable: editable, Deletable: deletable,
+			Global: scope == scopeGlobal || scope == scopeGlobalConfig}
 		if info.Size() > maxContent {
 			item.Error = ErrTooLarge.Error()
 			item.Editable, item.Deletable = false, false
@@ -133,29 +137,29 @@ func List(cfg Config) ([]Item, error) {
 		path, kind, provider, scope string
 		editable, deletable         bool
 	}{
-		{under(cfg.SharedHome, "RULES.md"), "rule", "Shared", "Global", true, true},
-		{under(cfg.ClaudeHome, "CLAUDE.md"), "rule", "Claude", "Global", true, true},
-		{under(cfg.CodexHome, "AGENTS.md"), "rule", "Codex", "Global", true, true},
-		{under(cfg.HermesHome, "SOUL.md"), "rule", "Hermes", "Global", true, true},
-		{under(cfg.ClaudeHome, "settings.json"), "hook", "Claude", "Global config", true, false},
-		{under(cfg.ClaudeHome, "settings.local.json"), "hook", "Claude", "Global config", true, false},
-		{under(cfg.CodexHome, "hooks.json"), "hook", "Codex", "Global config", true, false},
-		{under(cfg.HermesHome, "config.yaml"), "hook", "Hermes", "Global config", false, false},
-		{under(cfg.HermesHome, "shell-hooks-allowlist.json"), "hook", "Hermes", "Global config", true, false},
+		{under(cfg.SharedHome, "RULES.md"), "rule", "Shared", scopeGlobal, true, true},
+		{under(cfg.ClaudeHome, "CLAUDE.md"), "rule", "Claude", scopeGlobal, true, true},
+		{under(cfg.CodexHome, "AGENTS.md"), "rule", "Codex", scopeGlobal, true, true},
+		{under(cfg.HermesHome, "SOUL.md"), "rule", "Hermes", scopeGlobal, true, true},
+		{under(cfg.ClaudeHome, "settings.json"), "hook", "Claude", scopeGlobalConfig, true, false},
+		{under(cfg.ClaudeHome, "settings.local.json"), "hook", "Claude", scopeGlobalConfig, true, false},
+		{under(cfg.CodexHome, "hooks.json"), "hook", "Codex", scopeGlobalConfig, true, false},
+		{under(cfg.HermesHome, "config.yaml"), "hook", "Hermes", scopeGlobalConfig, false, false},
+		{under(cfg.HermesHome, "shell-hooks-allowlist.json"), "hook", "Hermes", scopeGlobalConfig, true, false},
 	} {
 		add(spec.path, spec.kind, spec.provider, spec.scope, spec.editable, spec.deletable)
 	}
-	addDir(under(cfg.SharedHome, "runtime"), "rule", "Shared", "Global")
-	addDir(under(cfg.SharedHome, "hooks"), "hook", "Shared", "Global")
-	addDir(under(cfg.ClaudeHome, "hooks"), "hook", "Claude", "Global")
-	addDir(under(cfg.CodexHome, "rules"), "rule", "Codex", "Global")
-	addDir(under(cfg.CodexHome, "hooks"), "hook", "Codex", "Global")
-	addDir(under(cfg.HermesHome, "memories"), "memory", "Hermes", "Global")
-	addDir(under(cfg.HermesHome, "hooks"), "hook", "Hermes", "Global")
-	addSkills(under(cfg.SharedHome, "skills"), "Shared", "Global", 0)
-	addSkills(under(cfg.ClaudeHome, "skills"), "Claude", "Global", 0)
-	addSkills(under(cfg.CodexHome, "skills"), "Codex", "Global", 0)
-	addSkills(under(cfg.HermesHome, "skills"), "Hermes", "Global", 0)
+	addDir(under(cfg.SharedHome, "runtime"), "rule", "Shared", scopeGlobal)
+	addDir(under(cfg.SharedHome, "hooks"), "hook", "Shared", scopeGlobal)
+	addDir(under(cfg.ClaudeHome, "hooks"), "hook", "Claude", scopeGlobal)
+	addDir(under(cfg.CodexHome, "rules"), "rule", "Codex", scopeGlobal)
+	addDir(under(cfg.CodexHome, "hooks"), "hook", "Codex", scopeGlobal)
+	addDir(under(cfg.HermesHome, "memories"), "memory", "Hermes", scopeGlobal)
+	addDir(under(cfg.HermesHome, "hooks"), "hook", "Hermes", scopeGlobal)
+	addSkills(under(cfg.SharedHome, "skills"), "Shared", scopeGlobal, 0)
+	addSkills(under(cfg.ClaudeHome, "skills"), "Claude", scopeGlobal, 0)
+	addSkills(under(cfg.CodexHome, "skills"), "Codex", scopeGlobal, 0)
+	addSkills(under(cfg.HermesHome, "skills"), "Hermes", scopeGlobal, 0)
 	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
 		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
 	}
@@ -220,6 +224,10 @@ func Search(cfg Config, query string) ([]Item, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	filtered := items[:0]
 	for _, item := range items {
+		if item.Global {
+			filtered = append(filtered, item)
+			continue
+		}
 		metadata := item.Name + " " + item.Path + " " + item.Scope + " " + item.Provider + " " + item.Kind
 		if strings.Contains(strings.ToLower(metadata), query) {
 			filtered = append(filtered, item)

@@ -46,7 +46,13 @@ func TestInventoryFindsKnownFilesAndSkipsGeneratedOrScratch(t *testing.T) {
 		}
 	}
 	filtered, err := Search(cfg, "project rules")
-	if err != nil || len(filtered) != 1 || filtered[0].Path != filepath.Join(workspace, "AGENTS.md") {
+	var local []Item
+	for _, item := range filtered {
+		if !item.Global {
+			local = append(local, item)
+		}
+	}
+	if err != nil || len(local) != 1 || local[0].Path != filepath.Join(workspace, "AGENTS.md") {
 		t.Fatalf("content search = %+v, %v", filtered, err)
 	}
 }
@@ -117,5 +123,32 @@ func TestInventoryListsSkillsFromGlobalAndWorkspaceDirs(t *testing.T) {
 	}
 	if len(items) != 5 {
 		t.Fatalf("items = %+v", items)
+	}
+}
+
+func TestSearchKeepsGlobalItemsRegardlessOfQuery(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, "claude")
+	shared := filepath.Join(root, "agents")
+	workspace := filepath.Join(root, "Interview", "Scalable_Path")
+	write(t, filepath.Join(claude, "CLAUDE.md"), "global claude rules")
+	write(t, filepath.Join(claude, "settings.json"), "{}")
+	write(t, filepath.Join(shared, "hooks", "guard.sh"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "other", "AGENTS.md"), "other project")
+	items, err := Search(Config{ClaudeHome: claude, SharedHome: shared, Workspaces: []string{workspace, filepath.Join(root, "other")}}, "Interview/Scalable_Path/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	global := map[string]bool{}
+	for _, item := range items {
+		if !item.Global {
+			t.Fatalf("non-matching project item survived the filter: %+v", item)
+		}
+		global[item.Name] = true
+	}
+	for _, want := range []string{"CLAUDE.md", "settings.json", "guard.sh"} {
+		if !global[want] {
+			t.Fatalf("global %s dropped by the filter: %+v", want, items)
+		}
 	}
 }
