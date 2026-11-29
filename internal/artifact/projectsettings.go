@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -136,16 +137,21 @@ func (p codexProject) turnsOff(item Item) string {
 
 // loadedBy names the tools that read a global item; Shared rules reach Codex only through its generated AGENTS.md.
 func loadedBy(item Item) []string {
-	switch item.Provider {
-	case "Claude", "Codex":
-		return []string{item.Provider}
-	case "Shared":
-		if item.Kind == "hook" || item.Kind == "skill" {
-			return []string{"Claude", "Codex"}
+	var tools []string
+	for _, provider := range append([]string{item.Provider}, item.Also...) {
+		switch provider {
+		case "Claude", "Codex":
+			tools = append(tools, provider)
+		case "Shared":
+			if item.Kind == "hook" || item.Kind == "skill" {
+				tools = append(tools, "Claude", "Codex")
+			} else {
+				tools = append(tools, "Claude")
+			}
 		}
-		return []string{"Claude"}
 	}
-	return nil
+	slices.Sort(tools)
+	return slices.Compact(tools)
 }
 
 func applyProjectSettings(items []Item, cfg Config, dir string) {

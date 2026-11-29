@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -41,8 +42,9 @@ type Item struct {
 	Size                                        int64
 	Modified                                    time.Time
 	Editable, Deletable, Global                 bool
-	Error, Off                                  string
+	Error, Off, Builtin                         string
 	OffFor                                      map[string]string `json:",omitempty"`
+	Also                                        []string          `json:",omitempty"`
 }
 
 func List(cfg Config) ([]Item, error) {
@@ -59,7 +61,11 @@ func List(cfg Config) ([]Item, error) {
 		if err != nil {
 			return
 		}
-		if _, exists := items[canonical]; exists {
+		if existing, exists := items[canonical]; exists {
+			if provider != existing.Provider && !slices.Contains(existing.Also, provider) {
+				existing.Also = append(existing.Also, provider)
+				items[canonical] = existing
+			}
 			return
 		}
 		item := Item{ID: idFor(canonical), Kind: kind, Provider: provider, Scope: scope, Name: filepath.Base(path),
@@ -131,6 +137,7 @@ func List(cfg Config) ([]Item, error) {
 			if canonical, err := filepath.EvalSymlinks(skill); err == nil {
 				if item, ok := items[canonical]; ok && item.Kind == "skill" {
 					item.Name = entry.Name()
+					item.Builtin = shippedBy(cfg, skill)
 					items[canonical] = item
 				}
 			}
@@ -350,6 +357,16 @@ func find(cfg Config, id string) (Item, error) {
 		}
 	}
 	return Item{}, ErrNotFound
+}
+
+func shippedBy(cfg Config, skill string) string {
+	switch {
+	case cfg.CodexHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.CodexHome, "skills", ".system")+string(filepath.Separator)):
+		return "Codex"
+	case cfg.ClaudeHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.ClaudeHome, "skills", "synced")+string(filepath.Separator)):
+		return "claude.ai"
+	}
+	return ""
 }
 
 func glob(pattern string) []string { paths, _ := filepath.Glob(pattern); return paths }

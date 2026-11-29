@@ -74,6 +74,8 @@ async function load(data) {
   refreshSessions();
 }
 
+const tools = item => [item.Provider, ...(item.Also || [])].join(' + ');
+const shipped = item => item.Builtin === 'Codex' ? 'built into Codex' : `from ${item.Builtin}`;
 const query = () => document.getElementById('search').value.trim().toLowerCase();
 const has = (q, ...fields) => fields.some(f => String(f ?? '').toLowerCase().includes(q));
 const sessionHit = (s, q) => q && has(q, s.Title, s.Cwd, s.Scope, s.Provider, s.ID);
@@ -186,7 +188,7 @@ async function loadArtifacts() {
 
 function renderArtifacts() {
   const tree = document.getElementById('tree');
-  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(item.Provider)} · ${esc(item.Scope)}${!item.Off && item.OffFor ? ` · off for ${esc(Object.keys(item.OffFor).join(', '))} here` : ''}</small></button>`;
+  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(tools(item))} · ${esc(item.Scope)}${item.Builtin ? ` · ${shipped(item)}` : ''}${!item.Off && item.OffFor ? ` · off for ${esc(Object.keys(item.OffFor).join(', '))} here` : ''}</small></button>`;
   const global = items.filter(item => item.Global && !item.Off), local = items.filter(item => !item.Global), off = items.filter(item => item.Off);
   const out = [];
   if (global.length) {
@@ -211,10 +213,10 @@ async function showArtifact(id) {
   if (tab !== 'artifacts' || selectedArtifact !== id) return;
   openedArtifact = data.item;
   const listed = items.find(entry => entry.ID === id) || {};
-  const item = {...data.item, Off: listed.Off || '', OffFor: listed.OffFor || null};
+  const item = {...data.item, Off: listed.Off || '', OffFor: listed.OffFor || null, Also: listed.Also || data.item.Also};
   document.getElementById('detail').innerHTML = `
-    <h2>${esc(item.Name)}${item.Off ? '<span class="badge off">global · turned off here</span>' : item.Global ? '<span class="badge">global · always on</span>' : ''}</h2>
-    <p class="n">${esc(item.Provider)} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
+    <h2>${esc(item.Name)}${item.Off ? '<span class="badge off">global · turned off here</span>' : item.Global ? '<span class="badge">global · always on</span>' : ''}${item.Builtin ? `<span class="badge">${esc(shipped(item))}</span>` : ''}</h2>
+    <p class="n">${esc(tools(item))} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
     <p class="path"><code>${esc(item.Path)}</code></p>
     ${item.OffFor ? Object.entries(item.OffFor).map(([tool, why]) => `<p class="n">Off for ${esc(tool)} via ${esc(why)}</p>`).join('') : ''}
     ${item.Error ? `<p class="n">${esc(item.Error)}</p>` : ''}

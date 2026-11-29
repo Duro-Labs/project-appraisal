@@ -232,3 +232,58 @@ func TestSaveRejectsInvalidTOML(t *testing.T) {
 		t.Fatalf("invalid TOML save = %v", err)
 	}
 }
+
+func TestInventoryLabelsSkillsThatShipWithTheTool(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, "claude")
+	codex := filepath.Join(root, "codex")
+	write(t, filepath.Join(codex, "skills", ".system", "imagegen", "SKILL.md"), "bundled")
+	write(t, filepath.Join(codex, "skills", "create-pr", "SKILL.md"), "mine")
+	write(t, filepath.Join(claude, "skills", "synced", "u", "docs", "SKILL.md"), "synced")
+	items, err := List(Config{ClaudeHome: claude, CodexHome: codex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, item := range items {
+		got[item.Name] = item.Builtin
+	}
+	want := map[string]string{"imagegen": "Codex", "create-pr": "", "docs": "claude.ai"}
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("%s builtin = %q, want %q", name, got[name], w)
+		}
+	}
+}
+
+func TestSkillLinkedIntoClaudeAndCodexStaysOnForCodex(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, "claude")
+	codex := filepath.Join(root, "codex")
+	project := filepath.Join(root, "p")
+	source := filepath.Join(root, "profiles", "create-pr")
+	write(t, filepath.Join(source, "SKILL.md"), "pr")
+	for _, home := range []string{claude, codex} {
+		if err := os.MkdirAll(filepath.Join(home, "skills"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(source, filepath.Join(home, "skills", "create-pr")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(project, ".claude", "settings.json"), `{"skillOverrides": {"create-pr": "off"}}`)
+	items, err := Search(Config{ClaudeHome: claude, CodexHome: codex}, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.Name != "create-pr" {
+			continue
+		}
+		if item.Off != "" || item.OffFor["Claude"] == "" {
+			t.Fatalf("create-pr should be off for Claude only, Codex still loads it: %+v", item)
+		}
+		return
+	}
+	t.Fatalf("create-pr missing: %+v", items)
+}
