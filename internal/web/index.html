@@ -209,7 +209,7 @@ function renderArtifacts() {
 }
 
 async function showArtifact(id) {
-  const r = await fetch('/api/artifact?id=' + encodeURIComponent(id));
+  const r = await fetch('/api/artifact?id=' + encodeURIComponent(id) + '&q=' + encodeURIComponent(document.getElementById('search').value.trim()));
   if (!r.ok) { document.getElementById('detail').textContent = await r.text(); return; }
   const data = await r.json();
   if (tab !== 'artifacts' || selectedArtifact !== id) return;
@@ -227,7 +227,7 @@ async function showArtifact(id) {
   document.getElementById('artifact-content').value = data.content;
   const save = document.getElementById('save-artifact');
   if (save) save.onclick = async () => {
-    const response = await fetch('/api/artifact', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash, Content: document.getElementById('artifact-content').value})});
+    const response = await fetch('/api/artifact', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash, Content: document.getElementById('artifact-content').value, Query: document.getElementById('search').value.trim()})});
     if (!response.ok) { alert(await response.text()); return; }
     const updated = await response.json();
     openedArtifact = updated.item;
@@ -236,7 +236,7 @@ async function showArtifact(id) {
   const remove = document.getElementById('delete-artifact');
   if (remove) remove.onclick = async () => {
     if (!confirm(`Delete this file permanently?\n${item.Path}`)) return;
-    const response = await fetch('/api/artifact', {method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash})});
+    const response = await fetch('/api/artifact', {method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash, Query: document.getElementById('search').value.trim()})});
     if (!response.ok) { alert(await response.text()); return; }
     selectedArtifact = null;
     await loadArtifacts();

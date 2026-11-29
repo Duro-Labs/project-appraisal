@@ -265,12 +265,18 @@ func List(cfg Config) ([]Item, error) {
 	return out, nil
 }
 
+// ForQuery adds the folder a path query names to the workspaces, as Search lists it.
+func ForQuery(cfg Config, query string) Config {
+	if dir := pathQuery(strings.TrimSpace(query)); dir != "" {
+		cfg.Workspaces = append(slices.Clone(cfg.Workspaces), dir)
+	}
+	return cfg
+}
+
 func Search(cfg Config, query string) ([]Item, error) {
 	query = strings.TrimSpace(query)
 	dir := pathQuery(query)
-	if dir != "" {
-		cfg.Workspaces = append(cfg.Workspaces, dir)
-	}
+	cfg = ForQuery(cfg, query)
 	items, err := List(cfg)
 	if err != nil || query == "" {
 		return items, err
