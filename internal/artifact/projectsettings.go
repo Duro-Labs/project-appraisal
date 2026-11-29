@@ -137,6 +137,9 @@ func (p codexProject) turnsOff(item Item) string {
 
 // loadedBy names the tools that read a global item; Shared rules reach Codex only through its generated AGENTS.md.
 func loadedBy(item Item) []string {
+	if len(item.RunBy) > 0 {
+		return item.RunBy
+	}
 	var tools []string
 	for _, provider := range append([]string{item.Provider}, item.Also...) {
 		switch provider {

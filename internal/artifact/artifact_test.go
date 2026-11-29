@@ -174,7 +174,9 @@ func TestPathFilterDropsGlobalsTheProjectClaudeSettingsTurnOff(t *testing.T) {
 		"claudeMdExcludes": ["`+filepath.Join(claude, "CLAUDE.md")+`", "`+shared+`/**"],
 		"skillOverrides": {"create-pr": "off", "anthropic-skills:docs": "off", "keep-me": "on"}
 	}`)
-	write(t, filepath.Join(codex, "hooks.json"), "{}")
+	guard := filepath.Join(shared, "hooks", "guard.sh")
+	write(t, filepath.Join(claude, "settings.local.json"), `{"hooks":{"PreToolUse":[{"hooks":[{"command":"`+guard+`"},{"command":"`+filepath.Join(claude, "hooks", "recall.sh")+`"}]}]}}`)
+	write(t, filepath.Join(codex, "hooks.json"), `{"hooks":{"PreToolUse":[{"hooks":[{"command":"`+guard+`"}]}]}}`)
 	cfg := Config{ClaudeHome: claude, SharedHome: shared, CodexHome: codex}
 	expect(t, cfg, project, map[string]string{
 		"Claude CLAUDE.md": "off", "Shared RULES.md": "off", "Claude recall.sh": "off",
@@ -348,7 +350,7 @@ func TestSharedHookRunByHermesStaysOnWhenClaudeAndCodexAreOff(t *testing.T) {
 	for _, item := range items {
 		got[item.Name] = item
 	}
-	if g := got["guard.sh"]; g.Off != "" || !slices.Contains(g.Also, "Hermes") {
+	if g := got["guard.sh"]; g.Off != "" || !slices.Contains(loadedBy(g), "Hermes") {
 		t.Errorf("guard.sh runs under Hermes, so it must stay on: %+v", g)
 	}
 	if u := got["unused.sh"]; u.Off == "" {
@@ -417,5 +419,43 @@ func TestFolderListsItsMemoryRulesAndHermesFiles(t *testing.T) {
 		if item, ok := got[name]; !ok || item.Kind != kind || item.Scope != folder {
 			t.Errorf("%s = %+v, want a %s scoped to the folder", name, item, kind)
 		}
+	}
+}
+
+func TestHookScriptsAreOnOnlyForTheToolsWhoseConfigRunsThem(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, "claude")
+	codex := filepath.Join(root, "codex")
+	shared := filepath.Join(root, "agents")
+	both := filepath.Join(shared, "hooks", "both.sh")
+	claudeOnly := filepath.Join(claude, "hooks", "recall.sh")
+	unused := filepath.Join(shared, "hooks", "unused.sh")
+	for _, p := range []string{both, claudeOnly, unused} {
+		write(t, p, "#!/bin/sh\n")
+	}
+	write(t, filepath.Join(claude, "settings.json"), `{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"`+both+`"},{"type":"command","command":"bash '`+claudeOnly+`' start"}]}]}}`)
+	write(t, filepath.Join(codex, "hooks.json"), `{"hooks":{}}`)
+	items, err := List(Config{ClaudeHome: claude, CodexHome: codex, SharedHome: shared})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Item{}
+	for _, item := range items {
+		got[item.Name] = item
+	}
+	if b := got["both.sh"]; b.Off != "" || !slices.Equal(loadedBy(b), []string{"Claude"}) {
+		t.Errorf("both.sh is run by Claude only: off=%q tools=%v", b.Off, loadedBy(b))
+	}
+	if r := got["recall.sh"]; r.Off != "" || !slices.Equal(loadedBy(r), []string{"Claude"}) {
+		t.Errorf("recall.sh is run by Claude through bash: off=%q tools=%v", r.Off, loadedBy(r))
+	}
+	if u := got["unused.sh"]; u.Off == "" {
+		t.Errorf("unused.sh is run by no hook config: %+v", u)
+	}
+	if h := got["hooks.json"]; h.Off == "" {
+		t.Errorf("Codex hooks.json has no hooks, so it is off: %+v", h)
+	}
+	if s := got["settings.json"]; s.Off != "" {
+		t.Errorf("Claude settings.json has hooks: %+v", s)
 	}
 }

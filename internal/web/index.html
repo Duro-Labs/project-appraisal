@@ -74,7 +74,7 @@ async function load(data) {
   refreshSessions();
 }
 
-const tools = item => [item.Provider, ...(item.Also || [])].join(' + ');
+const tools = item => item.RunBy ? 'run by ' + item.RunBy.join(' + ') : [item.Provider, ...(item.Also || [])].join(' + ');
 const shipped = item => item.Builtin === 'Codex' ? 'built into Codex' : `from ${item.Builtin}`;
 const query = () => document.getElementById('search').value.trim().toLowerCase();
 const has = (q, ...fields) => fields.some(f => String(f ?? '').toLowerCase().includes(q));
@@ -215,7 +215,7 @@ async function showArtifact(id) {
   if (tab !== 'artifacts' || selectedArtifact !== id) return;
   openedArtifact = data.item;
   const listed = items.find(entry => entry.ID === id) || {};
-  const item = {...data.item, Off: listed.Off || '', OffFor: listed.OffFor || null, Also: listed.Also || data.item.Also};
+  const item = {...data.item, Off: listed.Off || '', OffFor: listed.OffFor || null, Also: listed.Also || data.item.Also, RunBy: listed.RunBy || data.item.RunBy};
   document.getElementById('detail').innerHTML = `
     <h2>${esc(item.Name)}${item.Off ? '<span class="badge off">global · turned off here</span>' : item.Global ? '<span class="badge">global · always on</span>' : ''}${item.Builtin ? `<span class="badge">${esc(shipped(item))}</span>` : ''}</h2>
     <p class="n">${esc(tools(item))} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>

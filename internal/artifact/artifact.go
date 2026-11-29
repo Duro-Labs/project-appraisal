@@ -47,6 +47,7 @@ type Item struct {
 	Error, Off, Builtin                         string
 	OffFor                                      map[string]string `json:",omitempty"`
 	Also                                        []string          `json:",omitempty"`
+	RunBy                                       []string          `json:",omitempty"`
 }
 
 func List(cfg Config) ([]Item, error) {
@@ -232,26 +233,48 @@ func List(cfg Config) ([]Item, error) {
 			addDir(under(cfg.ClaudeHome, "projects", claudeProjectName(dir), "memory"), "memory", "Claude", dir)
 		}
 	}
-	hermesHooks := hermesHookCommands(cfg.HermesHome)
-	if len(hermesHooks) == 0 {
-		for _, name := range []string{"config.yaml", "shell-hooks-allowlist.json"} {
-			if canonical, err := filepath.EvalSymlinks(under(cfg.HermesHome, name)); err == nil {
-				if item, ok := items[canonical]; ok && item.Kind == "hook" {
-					item.Off = "no hooks in " + under(cfg.HermesHome, "config.yaml")
-					items[canonical] = item
-				}
+	runBy := map[string][]string{}
+	for _, source := range []struct {
+		tool     string
+		configs  []string
+		commands func(string) []string
+	}{
+		{"Claude", []string{under(cfg.ClaudeHome, "settings.json"), under(cfg.ClaudeHome, "settings.local.json")}, jsonHookCommands},
+		{"Codex", []string{under(cfg.CodexHome, "hooks.json")}, jsonHookCommands},
+		{"Hermes", []string{under(cfg.HermesHome, "config.yaml"), under(cfg.HermesHome, "shell-hooks-allowlist.json")}, nil},
+	} {
+		var commands []string
+		if source.commands == nil {
+			commands = hermesHookCommands(cfg.HermesHome)
+		}
+		for _, config := range source.configs {
+			if source.commands != nil {
+				own := source.commands(config)
+				commands = append(commands, own...)
+				markEmptyHookConfig(items, config, len(own) == 0, config)
+			}
+		}
+		if source.commands == nil {
+			for _, config := range source.configs {
+				markEmptyHookConfig(items, config, len(commands) == 0, source.configs[0])
+			}
+		}
+		for _, script := range commandScripts(commands) {
+			if !slices.Contains(runBy[script], source.tool) {
+				runBy[script] = append(runBy[script], source.tool)
 			}
 		}
 	}
-	for _, command := range hermesHooks {
-		canonical, err := filepath.EvalSymlinks(command)
-		if err != nil {
+	for canonical, item := range items {
+		if item.Kind != "hook" || !item.Global || !hookFile(item.Name) {
 			continue
 		}
-		if item, ok := items[canonical]; ok && item.Provider != "Hermes" && !slices.Contains(item.Also, "Hermes") {
-			item.Also = append(item.Also, "Hermes")
-			items[canonical] = item
+		item.RunBy = runBy[canonical]
+		slices.Sort(item.RunBy)
+		if len(item.RunBy) == 0 {
+			item.Off = "no hook config runs it"
 		}
+		items[canonical] = item
 	}
 	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
 		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
@@ -441,6 +464,64 @@ func hermesBundled(home string) map[string]bool {
 	return names
 }
 
+func markEmptyHookConfig(items map[string]Item, config string, empty bool, definedIn string) {
+	canonical, err := filepath.EvalSymlinks(config)
+	if err != nil {
+		return
+	}
+	if item, ok := items[canonical]; ok && item.Kind == "hook" && empty {
+		item.Off = "no hooks in " + definedIn
+		items[canonical] = item
+	}
+}
+
+// jsonHookCommands reads Claude settings or Codex hooks.json: {"hooks": {event: [{"hooks": [{"command": ...}]}]}}.
+func jsonHookCommands(path string) []string {
+	var config struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	body, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(body, &config) != nil {
+		return nil
+	}
+	var commands []string
+	for _, groups := range config.Hooks {
+		for _, group := range groups {
+			for _, hook := range group.Hooks {
+				commands = append(commands, hook.Command)
+			}
+		}
+	}
+	return commands
+}
+
+// commandScripts resolves the absolute script paths named anywhere in hook commands.
+func commandScripts(commands []string) []string {
+	home, _ := os.UserHomeDir()
+	var scripts []string
+	for _, command := range commands {
+		for _, field := range strings.Fields(command) {
+			field = strings.Trim(field, `'"`)
+			for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
+				if rest, ok := strings.CutPrefix(field, prefix); ok && home != "" {
+					field = filepath.Join(home, rest)
+				}
+			}
+			if !filepath.IsAbs(field) {
+				continue
+			}
+			if canonical, err := filepath.EvalSymlinks(field); err == nil {
+				scripts = append(scripts, canonical)
+			}
+		}
+	}
+	return scripts
+}
+
 func hermesHookCommands(home string) []string {
 	var config struct {
 		Hooks map[string][]struct {
@@ -454,9 +535,7 @@ func hermesHookCommands(home string) []string {
 	var commands []string
 	for _, specs := range config.Hooks {
 		for _, spec := range specs {
-			if fields := strings.Fields(spec.Command); len(fields) > 0 {
-				commands = append(commands, fields[0])
-			}
+			commands = append(commands, spec.Command)
 		}
 	}
 	return commands
