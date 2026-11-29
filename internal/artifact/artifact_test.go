@@ -354,3 +354,24 @@ func TestSharedHookRunByHermesStaysOnWhenClaudeAndCodexAreOff(t *testing.T) {
 		t.Errorf("unused.sh is off for Claude and Codex and Hermes doesn't run it: %+v", u)
 	}
 }
+
+func TestHermesHookConfigIsOffWhenNoHooksAreConfigured(t *testing.T) {
+	for _, tc := range []struct{ config, wantOff string }{
+		{"hooks: {}\n", "off"},
+		{"hooks:\n  pre_tool_call:\n    - {matcher: terminal, command: /bin/true}\n", ""},
+	} {
+		root := t.TempDir()
+		hermes := filepath.Join(root, "hermes")
+		write(t, filepath.Join(hermes, "config.yaml"), tc.config)
+		write(t, filepath.Join(hermes, "shell-hooks-allowlist.json"), `{"approvals": []}`)
+		items, err := List(Config{HermesHome: hermes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if (item.Off != "") != (tc.wantOff == "off") {
+				t.Errorf("config %q: %s off = %q", tc.config, item.Name, item.Off)
+			}
+		}
+	}
+}

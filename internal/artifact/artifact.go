@@ -225,7 +225,18 @@ func List(cfg Config) ([]Item, error) {
 			addSkills(filepath.Join(dir, "skills"), "Project", dir, 0)
 		}
 	}
-	for _, command := range hermesHookCommands(cfg.HermesHome) {
+	hermesHooks := hermesHookCommands(cfg.HermesHome)
+	if len(hermesHooks) == 0 {
+		for _, name := range []string{"config.yaml", "shell-hooks-allowlist.json"} {
+			if canonical, err := filepath.EvalSymlinks(under(cfg.HermesHome, name)); err == nil {
+				if item, ok := items[canonical]; ok && item.Kind == "hook" {
+					item.Off = "no hooks in " + under(cfg.HermesHome, "config.yaml")
+					items[canonical] = item
+				}
+			}
+		}
+	}
+	for _, command := range hermesHooks {
 		canonical, err := filepath.EvalSymlinks(command)
 		if err != nil {
 			continue
