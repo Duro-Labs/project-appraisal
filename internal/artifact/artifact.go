@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -188,9 +189,6 @@ func List(cfg Config) ([]Item, error) {
 		}
 		skipSkills = nil
 	}
-	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
-		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
-	}
 	for _, profile := range glob(under(cfg.HermesHome, "profiles", "*")) {
 		name := filepath.Base(profile)
 		add(filepath.Join(profile, "SOUL.md"), "rule", "Hermes", name, true, true)
@@ -226,6 +224,12 @@ func List(cfg Config) ([]Item, error) {
 			addSkills(filepath.Join(dir, ".agents", "skills"), "Shared", dir, 0)
 			addSkills(filepath.Join(dir, ".codex", "skills"), "Codex", dir, 0)
 			addSkills(filepath.Join(dir, "skills"), "Project", dir, 0)
+			addSkills(filepath.Join(dir, ".hermes", "skills"), "Hermes", dir, 0)
+			addDir(filepath.Join(dir, ".claude", "rules"), "rule", "Claude", dir)
+			for _, name := range []string{".hermes.md", "HERMES.md"} {
+				add(filepath.Join(dir, name), "rule", "Hermes", dir, true, true)
+			}
+			addDir(under(cfg.ClaudeHome, "projects", claudeProjectName(dir), "memory"), "memory", "Claude", dir)
 		}
 	}
 	hermesHooks := hermesHookCommands(cfg.HermesHome)
@@ -248,6 +252,9 @@ func List(cfg Config) ([]Item, error) {
 			item.Also = append(item.Also, "Hermes")
 			items[canonical] = item
 		}
+	}
+	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
+		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
 	}
 	out := make([]Item, 0, len(items))
 	for _, item := range items {
@@ -286,6 +293,10 @@ func Search(cfg Config, query string) ([]Item, error) {
 	filtered := items[:0]
 	for _, item := range items {
 		if item.Global {
+			filtered = append(filtered, item)
+			continue
+		}
+		if dir != "" && (item.Scope == dir || strings.HasPrefix(item.Scope, dir+string(filepath.Separator))) {
 			filtered = append(filtered, item)
 			continue
 		}
@@ -468,6 +479,11 @@ func hermesSkillConfig(home string) (external []string, disabled map[string]bool
 	}
 	return config.Skills.ExternalDirs, disabled
 }
+
+var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// claudeProjectName is the folder Claude Code keeps a project's sessions and memory in.
+func claudeProjectName(dir string) string { return notAlnum.ReplaceAllString(dir, "-") }
 
 func glob(pattern string) []string { paths, _ := filepath.Glob(pattern); return paths }
 

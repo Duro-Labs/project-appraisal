@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -391,6 +392,30 @@ func TestEmptyRuleAndMemoryFilesShowAsOff(t *testing.T) {
 		wantOff := item.Name != "AGENTS.md"
 		if (item.Off != "") != wantOff {
 			t.Errorf("%s off = %q, want off=%v", item.Name, item.Off, wantOff)
+		}
+	}
+}
+
+func TestFolderListsItsMemoryRulesAndHermesFiles(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, "claude")
+	folder := filepath.Join(root, "Interview", "blank_slate-test")
+	encoded := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(folder, "-")
+	write(t, filepath.Join(claude, "projects", encoded, "memory", "MEMORY.md"), "remember")
+	write(t, filepath.Join(folder, ".claude", "rules", "style.md"), "rule")
+	write(t, filepath.Join(folder, ".hermes.md"), "hermes rule")
+	write(t, filepath.Join(folder, ".hermes", "skills", "probe", "SKILL.md"), "skill")
+	items, err := Search(Config{ClaudeHome: claude}, folder+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Item{}
+	for _, item := range items {
+		got[item.Name] = item
+	}
+	for name, kind := range map[string]string{"MEMORY.md": "memory", "style.md": "rule", ".hermes.md": "rule", "probe": "skill"} {
+		if item, ok := got[name]; !ok || item.Kind != kind || item.Scope != folder {
+			t.Errorf("%s = %+v, want a %s scoped to the folder", name, item, kind)
 		}
 	}
 }
