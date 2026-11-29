@@ -39,7 +39,7 @@ type Item struct {
 	Size                                        int64
 	Modified                                    time.Time
 	Editable, Deletable, Global                 bool
-	Error                                       string
+	Error, Off                                  string
 }
 
 func List(cfg Config) ([]Item, error) {
@@ -217,14 +217,23 @@ func List(cfg Config) ([]Item, error) {
 }
 
 func Search(cfg Config, query string) ([]Item, error) {
+	query = strings.TrimSpace(query)
+	dir := pathQuery(query)
+	if dir != "" {
+		cfg.Workspaces = append(cfg.Workspaces, dir)
+	}
 	items, err := List(cfg)
-	if err != nil || strings.TrimSpace(query) == "" {
+	if err != nil || query == "" {
 		return items, err
 	}
-	query = strings.ToLower(strings.TrimSpace(query))
+	project, hasProject := loadClaudeProject(dir)
+	query = strings.ToLower(query)
 	filtered := items[:0]
 	for _, item := range items {
 		if item.Global {
+			if key := project.turnsOff(item); hasProject && key != "" {
+				item.Off = key + " in " + project.source
+			}
 			filtered = append(filtered, item)
 			continue
 		}

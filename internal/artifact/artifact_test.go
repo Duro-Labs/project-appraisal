@@ -152,3 +152,51 @@ func TestSearchKeepsGlobalItemsRegardlessOfQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestPathFilterDropsGlobalsTheProjectClaudeSettingsTurnOff(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, "claude")
+	shared := filepath.Join(root, "agents")
+	codex := filepath.Join(root, "codex")
+	project := filepath.Join(root, "Interview", "Scalable_Path")
+	write(t, filepath.Join(claude, "CLAUDE.md"), "global")
+	write(t, filepath.Join(shared, "RULES.md"), "rules")
+	write(t, filepath.Join(shared, "hooks", "guard.sh"), "#!/bin/sh\n")
+	write(t, filepath.Join(claude, "hooks", "recall.sh"), "#!/bin/sh\n")
+	write(t, filepath.Join(claude, "skills", "create-pr", "SKILL.md"), "pr")
+	write(t, filepath.Join(claude, "skills", "synced", "u", "docs", "SKILL.md"), "docs")
+	write(t, filepath.Join(claude, "skills", "keep-me", "SKILL.md"), "kept")
+	write(t, filepath.Join(codex, "AGENTS.md"), "codex rules")
+	write(t, filepath.Join(project, ".claude", "settings.json"), `{
+		"disableAllHooks": true,
+		"claudeMdExcludes": ["`+filepath.Join(claude, "CLAUDE.md")+`", "`+shared+`/**"],
+		"skillOverrides": {"create-pr": "off", "anthropic-skills:docs": "off", "keep-me": "on"}
+	}`)
+	cfg := Config{ClaudeHome: claude, SharedHome: shared, CodexHome: codex}
+	items, err := Search(cfg, project+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]string{}
+	for _, item := range items {
+		key := item.Provider + " " + item.Name
+		switch {
+		case item.Off != "":
+			state[key] = "off"
+		case item.Global:
+			state[key] = "on"
+		default:
+			state[key] = "local"
+		}
+	}
+	want := map[string]string{
+		"Claude CLAUDE.md": "off", "Shared RULES.md": "off", "Shared guard.sh": "off", "Claude recall.sh": "off",
+		"Claude create-pr": "off", "Claude docs": "off", "Claude keep-me": "on", "Codex AGENTS.md": "on",
+		"Claude settings.json": "local",
+	}
+	for key, w := range want {
+		if state[key] != w {
+			t.Errorf("%s = %q, want %q (all: %v)", key, state[key], w, state)
+		}
+	}
+}

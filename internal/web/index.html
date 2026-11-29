@@ -37,6 +37,9 @@ textarea{width:100%;min-height:55vh;resize:vertical;font:13px/1.5 ui-monospace,m
 tr.hit td{background:var(--sel)}
 .kind.global{color:var(--accent);border-top:2px solid var(--accent);margin-top:2px}
 .artifact-row.global{border-left:3px solid var(--accent);padding-left:13px}
+details.off summary{padding:10px 16px 4px;color:var(--muted);font-weight:600;cursor:pointer}
+details.off .artifact-row{opacity:.55}
+.badge.off{color:var(--muted);border-color:var(--muted)}
 .badge{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:6px;font-weight:400}
 </style>
 </head>
@@ -170,11 +173,12 @@ async function loadArtifacts() {
   items = all.filter(item => item.Kind === kind);
   document.querySelectorAll('.tab-kind').forEach(el => {
     const ofKind = all.filter(item => item.Kind === el.dataset.kind);
-    const global = ofKind.filter(item => item.Global).length;
-    el.textContent = el.textContent.replace(/ \(.*\)$/, '') + ` (${ofKind.length - global}${global ? ` + ${global} global` : ''})`;
+    const global = ofKind.filter(item => item.Global && !item.Off).length;
+    el.textContent = el.textContent.replace(/ \(.*\)$/, '') + ` (${ofKind.filter(item => !item.Global).length}${global ? ` + ${global} global` : ''})`;
   });
-  const global = items.filter(item => item.Global).length;
-  document.getElementById('sum').textContent = `${items.length - global} matching items · ${global} global, always on`;
+  const local = items.filter(item => !item.Global).length, global = items.filter(item => item.Global && !item.Off).length;
+  const off = items.filter(item => item.Off);
+  document.getElementById('sum').textContent = `${local} matching items · ${global} global, always on` + (off.length ? ` · ${off.length} turned off by ${off[0].Off.split(' in ').pop()}` : '');
   renderArtifacts();
   if (selectedArtifact && items.some(item => item.ID === selectedArtifact)) showArtifact(selectedArtifact);
   else { selectedArtifact = null; openedArtifact = null; document.getElementById('detail').innerHTML = `<p class="n">Pick a ${kind === 'memory' ? 'memory file' : kind}.</p>`; }
@@ -183,7 +187,7 @@ async function loadArtifacts() {
 function renderArtifacts() {
   const tree = document.getElementById('tree');
   const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(item.Provider)} · ${esc(item.Scope)}</small></button>`;
-  const global = items.filter(item => item.Global), local = items.filter(item => !item.Global);
+  const global = items.filter(item => item.Global && !item.Off), local = items.filter(item => !item.Global), off = items.filter(item => item.Off);
   const out = [];
   if (global.length) {
     out.push(`<div class="kind global">Always on — global (${global.length})</div>`);
@@ -195,6 +199,7 @@ function renderArtifacts() {
     out.push(...matching.map(row));
   }
   if (!local.length) out.push('<p class="n" style="padding:0 16px">No matching items.</p>');
+  if (off.length) out.push(`<details class="off"${off.some(item => item.ID === selectedArtifact) ? ' open' : ''}><summary>Turned off here (${off.length})</summary>${off.map(row).join('')}</details>`);
   tree.innerHTML = out.join('');
   tree.querySelectorAll('.artifact-row').forEach(el => el.onclick = () => { selectedArtifact = el.dataset.id; renderArtifacts(); showArtifact(selectedArtifact); });
 }
@@ -205,11 +210,12 @@ async function showArtifact(id) {
   const data = await r.json();
   if (tab !== 'artifacts' || selectedArtifact !== id) return;
   openedArtifact = data.item;
-  const item = data.item;
+  const item = {...data.item, Off: items.find(listed => listed.ID === id)?.Off || ''};
   document.getElementById('detail').innerHTML = `
-    <h2>${esc(item.Name)}${item.Global ? '<span class="badge">global · always on</span>' : ''}</h2>
+    <h2>${esc(item.Name)}${item.Off ? '<span class="badge off">global · turned off here</span>' : item.Global ? '<span class="badge">global · always on</span>' : ''}</h2>
     <p class="n">${esc(item.Provider)} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
     <p class="path"><code>${esc(item.Path)}</code></p>
+    ${item.Off ? `<p class="n">Off via ${esc(item.Off)}</p>` : ''}
     ${item.Error ? `<p class="n">${esc(item.Error)}</p>` : ''}
     <textarea id="artifact-content" ${item.Editable ? '' : 'readonly'}></textarea>
     <div class="row">${item.Editable ? '<button id="save-artifact">Save changes</button>' : '<span class="n">Read-only</span>'}${item.Deletable ? '<button id="delete-artifact">Delete file…</button>' : ''}</div>`;
