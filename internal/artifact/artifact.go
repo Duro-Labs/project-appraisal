@@ -225,6 +225,16 @@ func List(cfg Config) ([]Item, error) {
 			addSkills(filepath.Join(dir, "skills"), "Project", dir, 0)
 		}
 	}
+	for _, command := range hermesHookCommands(cfg.HermesHome) {
+		canonical, err := filepath.EvalSymlinks(command)
+		if err != nil {
+			continue
+		}
+		if item, ok := items[canonical]; ok && item.Provider != "Hermes" && !slices.Contains(item.Also, "Hermes") {
+			item.Also = append(item.Also, "Hermes")
+			items[canonical] = item
+		}
+	}
 	out := make([]Item, 0, len(items))
 	for _, item := range items {
 		out = append(out, item)
@@ -398,6 +408,27 @@ func hermesBundled(home string) map[string]bool {
 		}
 	}
 	return names
+}
+
+func hermesHookCommands(home string) []string {
+	var config struct {
+		Hooks map[string][]struct {
+			Command string `yaml:"command"`
+		} `yaml:"hooks"`
+	}
+	body, err := os.ReadFile(under(home, "config.yaml"))
+	if err != nil || yaml.Unmarshal(body, &config) != nil {
+		return nil
+	}
+	var commands []string
+	for _, specs := range config.Hooks {
+		for _, spec := range specs {
+			if fields := strings.Fields(spec.Command); len(fields) > 0 {
+				commands = append(commands, fields[0])
+			}
+		}
+	}
+	return commands
 }
 
 func hermesSkillConfig(home string) (external []string, disabled map[string]bool) {

@@ -325,3 +325,32 @@ func TestHermesExternalSkillDirsAreGlobalAndKeepLinkedSkillsOn(t *testing.T) {
 		t.Errorf("continue-codex-session is disabled for Hermes, so the Claude switch turns it fully off: %+v", ccs)
 	}
 }
+
+func TestSharedHookRunByHermesStaysOnWhenClaudeAndCodexAreOff(t *testing.T) {
+	root := t.TempDir()
+	shared := filepath.Join(root, "agents")
+	hermes := filepath.Join(root, "hermes")
+	codex := filepath.Join(root, "codex")
+	project := filepath.Join(root, "p")
+	guard := filepath.Join(shared, "hooks", "guard.sh")
+	write(t, guard, "#!/bin/sh\n")
+	write(t, filepath.Join(shared, "hooks", "unused.sh"), "#!/bin/sh\n")
+	write(t, filepath.Join(hermes, "config.yaml"), "hooks:\n  pre_tool_call:\n    - {matcher: terminal, command: "+guard+", timeout: 10}\n")
+	write(t, filepath.Join(project, ".claude", "settings.json"), `{"disableAllHooks": true}`)
+	write(t, filepath.Join(project, ".codex", "config.toml"), "[features]\nhooks = false\n")
+	write(t, filepath.Join(codex, "config.toml"), "[projects.\""+project+"\"]\ntrust_level = \"trusted\"\n")
+	items, err := Search(Config{SharedHome: shared, HermesHome: hermes, CodexHome: codex}, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Item{}
+	for _, item := range items {
+		got[item.Name] = item
+	}
+	if g := got["guard.sh"]; g.Off != "" || !slices.Contains(g.Also, "Hermes") {
+		t.Errorf("guard.sh runs under Hermes, so it must stay on: %+v", g)
+	}
+	if u := got["unused.sh"]; u.Off == "" {
+		t.Errorf("unused.sh is off for Claude and Codex and Hermes doesn't run it: %+v", u)
+	}
+}
