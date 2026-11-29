@@ -172,7 +172,25 @@ func TestPathFilterDropsGlobalsTheProjectClaudeSettingsTurnOff(t *testing.T) {
 		"claudeMdExcludes": ["`+filepath.Join(claude, "CLAUDE.md")+`", "`+shared+`/**"],
 		"skillOverrides": {"create-pr": "off", "anthropic-skills:docs": "off", "keep-me": "on"}
 	}`)
+	write(t, filepath.Join(codex, "hooks.json"), "{}")
 	cfg := Config{ClaudeHome: claude, SharedHome: shared, CodexHome: codex}
+	expect(t, cfg, project, map[string]string{
+		"Claude CLAUDE.md": "off", "Shared RULES.md": "off", "Claude recall.sh": "off",
+		"Claude create-pr": "off", "Claude docs": "off", "Claude keep-me": "on", "Codex AGENTS.md": "on",
+		"Shared guard.sh": "on, off for Claude", "Codex hooks.json": "on", "Claude settings.json": "local",
+	})
+
+	write(t, filepath.Join(project, ".codex", "config.toml"), "[features]\nhooks = false\n")
+	expect(t, cfg, project, map[string]string{"Shared guard.sh": "on, off for Claude", "Codex hooks.json": "on", "Codex config.toml": "local"})
+
+	write(t, filepath.Join(codex, "config.toml"), "[projects.\""+project+"\"]\ntrust_level = \"trusted\"\n")
+	expect(t, cfg, project, map[string]string{
+		"Shared guard.sh": "off", "Codex hooks.json": "off", "Claude recall.sh": "off", "Codex AGENTS.md": "on",
+	})
+}
+
+func expect(t *testing.T, cfg Config, project string, want map[string]string) {
+	t.Helper()
 	items, err := Search(cfg, project+"/")
 	if err != nil {
 		t.Fatal(err)
@@ -183,20 +201,34 @@ func TestPathFilterDropsGlobalsTheProjectClaudeSettingsTurnOff(t *testing.T) {
 		switch {
 		case item.Off != "":
 			state[key] = "off"
+		case item.Global && len(item.OffFor) > 0:
+			state[key] = "on, off for Claude"
+			if _, ok := item.OffFor["Codex"]; ok {
+				state[key] = "on, off for Codex"
+			}
 		case item.Global:
 			state[key] = "on"
 		default:
 			state[key] = "local"
 		}
 	}
-	want := map[string]string{
-		"Claude CLAUDE.md": "off", "Shared RULES.md": "off", "Shared guard.sh": "off", "Claude recall.sh": "off",
-		"Claude create-pr": "off", "Claude docs": "off", "Claude keep-me": "on", "Codex AGENTS.md": "on",
-		"Claude settings.json": "local",
-	}
 	for key, w := range want {
 		if state[key] != w {
 			t.Errorf("%s = %q, want %q (all: %v)", key, state[key], w, state)
 		}
+	}
+}
+
+func TestSaveRejectsInvalidTOML(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "p")
+	write(t, filepath.Join(project, ".codex", "config.toml"), "[features]\nhooks = false\n")
+	cfg := Config{Workspaces: []string{project}}
+	items, err := List(cfg)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list = %+v, %v", items, err)
+	}
+	if err := Save(cfg, items[0].ID, items[0].Hash, "[features\nhooks = "); !errors.Is(err, ErrInvalidContent) {
+		t.Fatalf("invalid TOML save = %v", err)
 	}
 }

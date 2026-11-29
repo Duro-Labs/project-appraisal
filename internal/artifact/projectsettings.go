@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 )
 
 type claudeProject struct {
@@ -69,9 +71,6 @@ func loadClaudeProject(dir string) (claudeProject, bool) {
 }
 
 func (p claudeProject) turnsOff(item Item) string {
-	if !item.Global || (item.Provider != "Claude" && item.Provider != "Shared") {
-		return ""
-	}
 	switch item.Kind {
 	case "hook":
 		if p.DisableAllHooks != nil && *p.DisableAllHooks {
@@ -97,6 +96,94 @@ func (p claudeProject) turnsOff(item Item) string {
 		}
 	}
 	return ""
+}
+
+type codexProject struct {
+	Features struct {
+		Hooks *bool `toml:"hooks"`
+	} `toml:"features"`
+	source string
+}
+
+// loadCodexProject reads dir/.codex/config.toml, which Codex honors only for a trusted dir.
+func loadCodexProject(dir, codexHome string) (codexProject, bool) {
+	var project codexProject
+	if dir == "" || codexHome == "" {
+		return project, false
+	}
+	var user struct {
+		Projects map[string]struct {
+			TrustLevel string `toml:"trust_level"`
+		} `toml:"projects"`
+	}
+	if _, err := toml.DecodeFile(filepath.Join(codexHome, "config.toml"), &user); err != nil || user.Projects[dir].TrustLevel != "trusted" {
+		return project, false
+	}
+	path := filepath.Join(dir, ".codex", "config.toml")
+	if _, err := toml.DecodeFile(path, &project); err != nil {
+		return project, false
+	}
+	project.source = path
+	return project, true
+}
+
+func (p codexProject) turnsOff(item Item) string {
+	if item.Kind == "hook" && p.Features.Hooks != nil && !*p.Features.Hooks {
+		return "features.hooks = false"
+	}
+	return ""
+}
+
+// loadedBy names the tools that read a global item; Shared rules reach Codex only through its generated AGENTS.md.
+func loadedBy(item Item) []string {
+	switch item.Provider {
+	case "Claude", "Codex":
+		return []string{item.Provider}
+	case "Shared":
+		if item.Kind == "hook" || item.Kind == "skill" {
+			return []string{"Claude", "Codex"}
+		}
+		return []string{"Claude"}
+	}
+	return nil
+}
+
+func applyProjectSettings(items []Item, cfg Config, dir string) {
+	claude, hasClaude := loadClaudeProject(dir)
+	codex, hasCodex := loadCodexProject(dir, cfg.CodexHome)
+	if !hasClaude && !hasCodex {
+		return
+	}
+	for i, item := range items {
+		if !item.Global {
+			continue
+		}
+		tools := loadedBy(item)
+		offFor := map[string]string{}
+		for _, tool := range tools {
+			switch {
+			case tool == "Claude" && hasClaude:
+				if key := claude.turnsOff(item); key != "" {
+					offFor[tool] = key + " in " + claude.source
+				}
+			case tool == "Codex" && hasCodex:
+				if key := codex.turnsOff(item); key != "" {
+					offFor[tool] = key + " in " + codex.source
+				}
+			}
+		}
+		if len(offFor) == 0 {
+			continue
+		}
+		items[i].OffFor = offFor
+		if len(offFor) == len(tools) {
+			reasons := make([]string, 0, len(tools))
+			for _, tool := range tools {
+				reasons = append(reasons, offFor[tool])
+			}
+			items[i].Off = strings.Join(reasons, "; ")
+		}
+	}
 }
 
 func globMatch(pattern, path string) bool {

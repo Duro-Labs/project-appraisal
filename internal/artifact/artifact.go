@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 const (
@@ -26,7 +28,7 @@ var (
 	ErrConflict       = errors.New("file changed since it was opened")
 	ErrReadOnly       = errors.New("item is read-only")
 	ErrTooLarge       = errors.New("file is too large to edit")
-	ErrInvalidContent = errors.New("invalid JSON")
+	ErrInvalidContent = errors.New("invalid JSON or TOML")
 )
 
 type Config struct {
@@ -40,6 +42,7 @@ type Item struct {
 	Modified                                    time.Time
 	Editable, Deletable, Global                 bool
 	Error, Off                                  string
+	OffFor                                      map[string]string `json:",omitempty"`
 }
 
 func List(cfg Config) ([]Item, error) {
@@ -187,7 +190,7 @@ func List(cfg Config) ([]Item, error) {
 				}
 				add(filepath.Join(dir, name), kind, "Project", dir, true, true)
 			}
-			for _, spec := range []struct{ path, provider string }{{filepath.Join(".claude", "settings.json"), "Claude"}, {filepath.Join(".claude", "settings.local.json"), "Claude"}, {filepath.Join(".codex", "hooks.json"), "Codex"}} {
+			for _, spec := range []struct{ path, provider string }{{filepath.Join(".claude", "settings.json"), "Claude"}, {filepath.Join(".claude", "settings.local.json"), "Claude"}, {filepath.Join(".codex", "hooks.json"), "Codex"}, {filepath.Join(".codex", "config.toml"), "Codex"}} {
 				add(filepath.Join(dir, spec.path), "hook", spec.provider, dir+" config", true, false)
 			}
 			addDir(filepath.Join(dir, ".claude", "memory"), "memory", "Claude", dir)
@@ -226,14 +229,11 @@ func Search(cfg Config, query string) ([]Item, error) {
 	if err != nil || query == "" {
 		return items, err
 	}
-	project, hasProject := loadClaudeProject(dir)
+	applyProjectSettings(items, cfg, dir)
 	query = strings.ToLower(query)
 	filtered := items[:0]
 	for _, item := range items {
 		if item.Global {
-			if key := project.turnsOff(item); hasProject && key != "" {
-				item.Off = key + " in " + project.source
-			}
 			filtered = append(filtered, item)
 			continue
 		}
@@ -288,6 +288,12 @@ func Save(cfg Config, id, expectedHash, content string) error {
 	}
 	if filepath.Ext(item.Path) == ".json" && !json.Valid([]byte(content)) {
 		return ErrInvalidContent
+	}
+	if filepath.Ext(item.Path) == ".toml" {
+		var parsed map[string]any
+		if _, err := toml.Decode(content, &parsed); err != nil {
+			return ErrInvalidContent
+		}
 	}
 	info, err := os.Lstat(item.Path)
 	if err != nil {

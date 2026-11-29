@@ -178,7 +178,7 @@ async function loadArtifacts() {
   });
   const local = items.filter(item => !item.Global).length, global = items.filter(item => item.Global && !item.Off).length;
   const off = items.filter(item => item.Off);
-  document.getElementById('sum').textContent = `${local} matching items · ${global} global, always on` + (off.length ? ` · ${off.length} turned off by ${off[0].Off.split(' in ').pop()}` : '');
+  document.getElementById('sum').textContent = `${local} matching items · ${global} global, always on` + (off.length ? ` · ${off.length} turned off here` : '');
   renderArtifacts();
   if (selectedArtifact && items.some(item => item.ID === selectedArtifact)) showArtifact(selectedArtifact);
   else { selectedArtifact = null; openedArtifact = null; document.getElementById('detail').innerHTML = `<p class="n">Pick a ${kind === 'memory' ? 'memory file' : kind}.</p>`; }
@@ -186,7 +186,7 @@ async function loadArtifacts() {
 
 function renderArtifacts() {
   const tree = document.getElementById('tree');
-  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(item.Provider)} · ${esc(item.Scope)}</small></button>`;
+  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(item.Provider)} · ${esc(item.Scope)}${!item.Off && item.OffFor ? ` · off for ${esc(Object.keys(item.OffFor).join(', '))} here` : ''}</small></button>`;
   const global = items.filter(item => item.Global && !item.Off), local = items.filter(item => !item.Global), off = items.filter(item => item.Off);
   const out = [];
   if (global.length) {
@@ -210,12 +210,13 @@ async function showArtifact(id) {
   const data = await r.json();
   if (tab !== 'artifacts' || selectedArtifact !== id) return;
   openedArtifact = data.item;
-  const item = {...data.item, Off: items.find(listed => listed.ID === id)?.Off || ''};
+  const listed = items.find(entry => entry.ID === id) || {};
+  const item = {...data.item, Off: listed.Off || '', OffFor: listed.OffFor || null};
   document.getElementById('detail').innerHTML = `
     <h2>${esc(item.Name)}${item.Off ? '<span class="badge off">global · turned off here</span>' : item.Global ? '<span class="badge">global · always on</span>' : ''}</h2>
     <p class="n">${esc(item.Provider)} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
     <p class="path"><code>${esc(item.Path)}</code></p>
-    ${item.Off ? `<p class="n">Off via ${esc(item.Off)}</p>` : ''}
+    ${item.OffFor ? Object.entries(item.OffFor).map(([tool, why]) => `<p class="n">Off for ${esc(tool)} via ${esc(why)}</p>`).join('') : ''}
     ${item.Error ? `<p class="n">${esc(item.Error)}</p>` : ''}
     <textarea id="artifact-content" ${item.Editable ? '' : 'readonly'}></textarea>
     <div class="row">${item.Editable ? '<button id="save-artifact">Save changes</button>' : '<span class="n">Read-only</span>'}${item.Deletable ? '<button id="delete-artifact">Delete file…</button>' : ''}</div>`;
