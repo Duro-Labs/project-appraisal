@@ -375,3 +375,22 @@ func TestHermesHookConfigIsOffWhenNoHooksAreConfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyRuleAndMemoryFilesShowAsOff(t *testing.T) {
+	root := t.TempDir()
+	hermes := filepath.Join(root, "hermes")
+	codex := filepath.Join(root, "codex")
+	write(t, filepath.Join(hermes, "SOUL.md"), " \n")
+	write(t, filepath.Join(codex, "AGENTS.md"), "rules")
+	write(t, filepath.Join(hermes, "memories", "MEMORY.md"), "")
+	items, err := List(Config{HermesHome: hermes, CodexHome: codex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		wantOff := item.Name != "AGENTS.md"
+		if (item.Off != "") != wantOff {
+			t.Errorf("%s off = %q, want off=%v", item.Name, item.Off, wantOff)
+		}
+	}
+}

@@ -87,6 +87,9 @@ func List(cfg Config) ([]Item, error) {
 				item.Editable, item.Deletable = false, false
 			}
 			item.Hash = hash(body)
+			if (kind == "rule" || kind == "memory") && strings.TrimSpace(string(body)) == "" {
+				item.Off = "empty file: nothing loads from it"
+			}
 		}
 		items[canonical] = item
 	}
