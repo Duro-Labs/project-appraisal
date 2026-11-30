@@ -44,7 +44,7 @@ details.off .artifact-row{opacity:.55}
 </style>
 </head>
 <body>
-<header><strong>Project appraisal</strong><button id="tab-sessions" class="active">Sessions</button><button class="tab-kind" data-kind="memory">Memory</button><button class="tab-kind" data-kind="rule">Rules</button><button class="tab-kind" data-kind="skill">Skills</button><button class="tab-kind" data-kind="hook">Hooks</button><input id="search" placeholder="Filter by name, path, title or content"><span id="sum" class="n"></span></header>
+<header><strong>Project appraisal</strong><button id="tab-sessions" class="active">Sessions</button><button class="tab-kind" data-kind="memory">Memory</button><button class="tab-kind" data-kind="rule">Rules</button><button class="tab-kind" data-kind="skill">Skills</button><button class="tab-kind" data-kind="hook">Hooks</button><input id="search" placeholder="Filter by name, path, title or content"><label id="copies-toggle" class="n" hidden><input type="checkbox" id="copies"> Worktree copies</label><span id="sum" class="n"></span></header>
 <main><nav id="tree"></nav><section id="detail"><p class="n">Pick a group.</p></section></main>
 <script>
 const fmt = n => n >= 1e9 ? (n/1e9).toFixed(2)+'B' : n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'k' : String(n);
@@ -60,8 +60,11 @@ document.getElementById('search').oninput = () => {
   searchTimer = setTimeout(() => tab === 'artifacts' ? loadArtifacts() : refreshSessions(), 180);
 };
 
+document.getElementById('copies').onchange = () => loadArtifacts();
+
 function switchTab(next) {
   tab = next;
+  document.getElementById('copies-toggle').hidden = tab !== 'artifacts';
   document.getElementById('tab-sessions').classList.toggle('active', tab === 'sessions');
   document.querySelectorAll('.tab-kind').forEach(el => el.classList.toggle('active', tab === 'artifacts' && el.dataset.kind === kind));
   if (tab === 'artifacts') loadArtifacts(); else load();
@@ -167,7 +170,7 @@ function show(id) {
 
 async function loadArtifacts() {
   const query = document.getElementById('search').value.trim();
-  const r = await fetch('/api/artifacts?q=' + encodeURIComponent(query));
+  const r = await fetch('/api/artifacts?q=' + encodeURIComponent(query) + (document.getElementById('copies').checked ? '&copies=1' : ''));
   if (!r.ok) { document.getElementById('detail').textContent = await r.text(); return; }
   const data = await r.json();
   if (tab !== 'artifacts' || query !== document.getElementById('search').value.trim()) return;
@@ -188,7 +191,7 @@ async function loadArtifacts() {
 
 function renderArtifacts() {
   const tree = document.getElementById('tree');
-  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(tools(item))} · ${esc(item.Scope)}${item.Builtin ? ` · ${shipped(item)}` : ''}${!item.Off && item.OffFor ? ` · off for ${esc(Object.keys(item.OffFor).join(', '))} here` : ''}</small></button>`;
+  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(tools(item))} · ${esc(item.Scope)}${item.Builtin ? ` · ${shipped(item)}` : ''}${item.Plugin ? ` · plugin ${esc(item.Plugin)}` : ''}${item.Copies ? ` · +${item.Copies.length} worktree ${item.Copies.length === 1 ? 'copy' : 'copies'}` : ''}${!item.Off && item.OffFor ? ` · off for ${esc(Object.keys(item.OffFor).join(', '))} here` : ''}</small></button>`;
   const global = items.filter(item => item.Global && !item.Off && !item.Builtin), local = items.filter(item => !item.Global), off = items.filter(item => item.Off);
   const builtin = items.filter(item => item.Builtin && !item.Off);
   const out = [];
@@ -220,6 +223,7 @@ async function showArtifact(id) {
     <h2>${esc(item.Name)}${item.Off ? '<span class="badge off">global · turned off here</span>' : item.Global ? '<span class="badge">global · always on</span>' : ''}${item.Builtin ? `<span class="badge">${esc(shipped(item))}</span>` : ''}</h2>
     <p class="n">${esc(tools(item))} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
     <p class="path"><code>${esc(item.Path)}</code></p>
+    ${listed.Copies ? `<p class="n">Same file in ${listed.Copies.length} other worktree${listed.Copies.length === 1 ? '' : 's'}:</p>${listed.Copies.map(path => `<p class="path"><code>${esc(path)}</code></p>`).join('')}` : ''}
     ${item.OffFor ? Object.entries(item.OffFor).map(([tool, why]) => `<p class="n">Off for ${esc(tool)} via ${esc(why)}</p>`).join('') : ''}
     ${item.Error ? `<p class="n">${esc(item.Error)}</p>` : ''}
     <textarea id="artifact-content" ${item.Editable ? '' : 'readonly'}></textarea>

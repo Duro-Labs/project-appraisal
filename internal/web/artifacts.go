@@ -32,6 +32,7 @@ func (s *Server) artifacts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	cfg.KeepCopies = r.URL.Query().Get("copies") == "1"
 	items, err := artifact.Search(cfg, r.URL.Query().Get("q"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

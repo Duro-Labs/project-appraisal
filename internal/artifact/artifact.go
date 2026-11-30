@@ -37,6 +37,7 @@ var (
 type Config struct {
 	ClaudeHome, CodexHome, HermesHome, SharedHome string
 	Workspaces                                    []string
+	KeepCopies                                    bool
 }
 
 type Item struct {
@@ -44,7 +45,8 @@ type Item struct {
 	Size                                        int64
 	Modified                                    time.Time
 	Editable, Deletable, Global                 bool
-	Error, Off, Builtin                         string
+	Error, Off, Builtin, Plugin                 string
+	Copies                                      []string          `json:",omitempty"`
 	OffFor                                      map[string]string `json:",omitempty"`
 	Also                                        []string          `json:",omitempty"`
 	RunBy                                       []string          `json:",omitempty"`
@@ -190,6 +192,27 @@ func List(cfg Config) ([]Item, error) {
 		}
 		skipSkills = nil
 	}
+	for _, p := range installedPlugins(cfg.ClaudeHome) {
+		scope := scopeGlobal
+		if p.projectPath != "" && p.scope != "user" {
+			scope = p.projectPath
+		}
+		name, _, _ := strings.Cut(p.key, "@")
+		for _, skill := range glob(filepath.Join(p.installPath, "skills", "*", "SKILL.md")) {
+			add(skill, "skill", "Claude", scope, false, false)
+			canonical, err := filepath.EvalSymlinks(skill)
+			if err != nil {
+				continue
+			}
+			if item, ok := items[canonical]; ok && item.Kind == "skill" {
+				item.Name, item.Plugin = name+":"+filepath.Base(filepath.Dir(skill)), p.key
+				if !p.enabled {
+					item.Off = "plugin " + p.key + " is not enabled"
+				}
+				items[canonical] = item
+			}
+		}
+	}
 	for _, profile := range glob(under(cfg.HermesHome, "profiles", "*")) {
 		name := filepath.Base(profile)
 		add(filepath.Join(profile, "SOUL.md"), "rule", "Hermes", name, true, true)
@@ -278,6 +301,9 @@ func List(cfg Config) ([]Item, error) {
 	}
 	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
 		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
+	}
+	if !cfg.KeepCopies {
+		collapseCopies(items)
 	}
 	out := make([]Item, 0, len(items))
 	for _, item := range items {
@@ -426,6 +452,7 @@ func Delete(cfg Config, id, expectedHash string) error {
 }
 
 func find(cfg Config, id string) (Item, error) {
+	cfg.KeepCopies = true
 	items, err := List(cfg)
 	if err != nil {
 		return Item{}, err

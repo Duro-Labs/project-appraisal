@@ -459,3 +459,88 @@ func TestHookScriptsAreOnOnlyForTheToolsWhoseConfigRunsThem(t *testing.T) {
 		t.Errorf("Claude settings.json has hooks: %+v", s)
 	}
 }
+
+func gitWorktree(t *testing.T, main, wt string) {
+	t.Helper()
+	gitdir := filepath.Join(main, ".git", "worktrees", filepath.Base(wt))
+	write(t, filepath.Join(gitdir, "commondir"), "../..\n")
+	write(t, filepath.Join(wt, ".git"), "gitdir: "+gitdir+"\n")
+}
+
+func TestWorktreeCopiesCollapseIntoTheMainCheckoutUnlessKept(t *testing.T) {
+	root := t.TempDir()
+	main, wt := filepath.Join(root, "repo"), filepath.Join(root, "gittrees", "repo", "feature")
+	write(t, filepath.Join(main, ".git", "HEAD"), "ref: refs/heads/main\n")
+	gitWorktree(t, main, wt)
+	for _, dir := range []string{main, wt} {
+		write(t, filepath.Join(dir, ".claude", "skills", "same", "SKILL.md"), "same")
+		write(t, filepath.Join(dir, ".claude", "hooks", "guard.sh"), "#!/bin/sh\n")
+	}
+	write(t, filepath.Join(main, ".claude", "skills", "edited", "SKILL.md"), "before")
+	write(t, filepath.Join(wt, ".claude", "skills", "edited", "SKILL.md"), "after")
+	cfg := Config{Workspaces: []string{wt, main}}
+	items, err := List(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	var same Item
+	for _, item := range items {
+		paths = append(paths, item.Path)
+		if item.Name == "same" {
+			same = item
+		}
+	}
+	if len(items) != 4 {
+		t.Fatalf("deduped items = %v", paths)
+	}
+	wtSame := filepath.Join(wt, ".claude", "skills", "same", "SKILL.md")
+	if same.Path != filepath.Join(main, ".claude", "skills", "same", "SKILL.md") || !slices.Equal(same.Copies, []string{wtSame}) {
+		t.Fatalf("same = %+v", same)
+	}
+	cfg.KeepCopies = true
+	all, err := List(cfg)
+	if err != nil || len(all) != 6 {
+		t.Fatalf("kept copies = %d, %v", len(all), err)
+	}
+	if _, body, err := Read(Config{Workspaces: []string{wt, main}}, idFor(wtSame)); err != nil || body != "same" {
+		t.Fatalf("collapsed copy must stay readable: %q, %v", body, err)
+	}
+}
+
+func TestInstalledPluginSkillsAreListedAndOnOnlyWhenEnabled(t *testing.T) {
+	root := t.TempDir()
+	claude, project := filepath.Join(root, "claude"), filepath.Join(root, "project")
+	on, off, local := filepath.Join(root, "cache", "on"), filepath.Join(root, "cache", "off"), filepath.Join(root, "cache", "local")
+	write(t, filepath.Join(claude, "settings.json"), `{"enabledPlugins":{"sp@market":true,"off@market":false}}`)
+	write(t, filepath.Join(project, ".claude", "settings.json"), `{"enabledPlugins":{"local@market":true}}`)
+	write(t, filepath.Join(claude, "plugins", "installed_plugins.json"), `{"version":2,"plugins":{
+		"sp@market":[{"scope":"user","installPath":"`+on+`"}],
+		"off@market":[{"scope":"user","installPath":"`+off+`"}],
+		"local@market":[{"scope":"project","installPath":"`+local+`","projectPath":"`+project+`"}]}}`)
+	write(t, filepath.Join(on, "skills", "brainstorm", "SKILL.md"), "skill")
+	write(t, filepath.Join(off, "skills", "quiet", "SKILL.md"), "skill")
+	write(t, filepath.Join(local, "skills", "near", "SKILL.md"), "skill")
+	items, err := List(Config{ClaudeHome: claude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills := map[string]Item{}
+	for _, item := range items {
+		if item.Kind == "skill" {
+			skills[item.Name] = item
+		}
+	}
+	if s := skills["sp:brainstorm"]; !s.Global || s.Off != "" || s.Plugin != "sp@market" || s.Editable || s.Deletable {
+		t.Fatalf("enabled user plugin skill = %+v", s)
+	}
+	if s := skills["off:quiet"]; s.Off == "" {
+		t.Fatalf("disabled plugin skill must be off: %+v", s)
+	}
+	if s := skills["local:near"]; s.Global || s.Scope != project || s.Off != "" {
+		t.Fatalf("project plugin skill = %+v", s)
+	}
+	if len(skills) != 3 {
+		t.Fatalf("skills = %+v", skills)
+	}
+}

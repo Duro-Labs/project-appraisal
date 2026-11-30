@@ -139,3 +139,35 @@ func TestFolderFromPathFilterCanBeOpenedAndSaved(t *testing.T) {
 		t.Fatalf("saved content = %s", got)
 	}
 }
+
+func TestArtifactListCollapsesWorktreeCopiesUnlessAsked(t *testing.T) {
+	root := t.TempDir()
+	main, wt := filepath.Join(root, "repo"), filepath.Join(root, "wt")
+	gitdir := filepath.Join(main, ".git", "worktrees", "wt")
+	for path, body := range map[string]string{
+		filepath.Join(gitdir, "commondir"):                        "../..",
+		filepath.Join(wt, ".git"):                                 "gitdir: " + gitdir,
+		filepath.Join(main, ".claude", "skills", "a", "SKILL.md"): "a",
+		filepath.Join(wt, ".claude", "skills", "a", "SKILL.md"):   "a",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := store.Open(filepath.Join(root, "appraisal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	h := (&Server{Store: st, Artifacts: artifact.Config{Workspaces: []string{main, wt}}}).Handler()
+	for url, want := range map[string]int{"/api/artifacts": 1, "/api/artifacts?copies=1": 2} {
+		var listed struct{ Items []artifact.Item }
+		w := do(t, h, httptest.NewRequest("GET", url, nil))
+		if err := json.Unmarshal(w.Body.Bytes(), &listed); err != nil || len(listed.Items) != want {
+			t.Fatalf("%s: %d items, want %d (%v)", url, len(listed.Items), want, err)
+		}
+	}
+}
