@@ -8,32 +8,48 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/BurntSushi/toml"
+	"gopkg.in/yaml.v3"
 )
 
-const maxContent = 256 << 10
+const (
+	maxContent    = 256 << 10
+	maxSkillDepth = 2
+
+	scopeGlobal       = "Global"
+	scopeGlobalConfig = "Global config"
+)
 
 var (
 	ErrNotFound       = errors.New("item not found")
 	ErrConflict       = errors.New("file changed since it was opened")
 	ErrReadOnly       = errors.New("item is read-only")
 	ErrTooLarge       = errors.New("file is too large to edit")
-	ErrInvalidContent = errors.New("invalid JSON")
+	ErrInvalidContent = errors.New("invalid JSON or TOML")
 )
 
 type Config struct {
 	ClaudeHome, CodexHome, HermesHome, SharedHome string
 	Workspaces                                    []string
+	KeepCopies                                    bool
 }
 
 type Item struct {
 	ID, Kind, Provider, Scope, Name, Path, Hash string
 	Size                                        int64
 	Modified                                    time.Time
-	Editable, Deletable                         bool
-	Error                                       string
+	Editable, Deletable, Global                 bool
+	Error, Off, Builtin, Plugin                 string
+	Copies                                      []string          `json:",omitempty"`
+	OffFor                                      map[string]string `json:",omitempty"`
+	Also                                        []string          `json:",omitempty"`
+	RunBy                                       []string          `json:",omitempty"`
 }
 
 func List(cfg Config) ([]Item, error) {
@@ -50,11 +66,16 @@ func List(cfg Config) ([]Item, error) {
 		if err != nil {
 			return
 		}
-		if _, exists := items[canonical]; exists {
+		if existing, exists := items[canonical]; exists {
+			if provider != existing.Provider && !slices.Contains(existing.Also, provider) {
+				existing.Also = append(existing.Also, provider)
+				items[canonical] = existing
+			}
 			return
 		}
 		item := Item{ID: idFor(canonical), Kind: kind, Provider: provider, Scope: scope, Name: filepath.Base(path),
-			Path: path, Size: info.Size(), Modified: info.ModTime(), Editable: editable, Deletable: deletable}
+			Path: path, Size: info.Size(), Modified: info.ModTime(), Editable: editable, Deletable: deletable,
+			Global: scope == scopeGlobal || scope == scopeGlobalConfig}
 		if info.Size() > maxContent {
 			item.Error = ErrTooLarge.Error()
 			item.Editable, item.Deletable = false, false
@@ -70,6 +91,9 @@ func List(cfg Config) ([]Item, error) {
 				item.Editable, item.Deletable = false, false
 			}
 			item.Hash = hash(body)
+			if (kind == "rule" || kind == "memory") && strings.TrimSpace(string(body)) == "" {
+				item.Off = "empty file: nothing loads from it"
+			}
 		}
 		items[canonical] = item
 	}
@@ -98,31 +122,96 @@ func List(cfg Config) ([]Item, error) {
 			add(filepath.Join(dir, name), kind, provider, scope, true, true)
 		}
 	}
+	bundled := hermesBundled(cfg.HermesHome)
+	var skipSkills map[string]bool
+	var addSkills func(dir, provider, scope string, depth int)
+	addSkills = func(dir, provider, scope string, depth int) {
+		if dir == "" || depth > maxSkillDepth {
+			return
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			sub := filepath.Join(dir, entry.Name())
+			if info, err := os.Stat(sub); err != nil || !info.IsDir() || entry.Name() == "node_modules" {
+				continue
+			}
+			skill := filepath.Join(sub, "SKILL.md")
+			if _, err := os.Stat(skill); err != nil {
+				addSkills(sub, provider, scope, depth+1)
+				continue
+			}
+			if skipSkills[entry.Name()] {
+				continue
+			}
+			add(skill, "skill", provider, scope, true, false)
+			if canonical, err := filepath.EvalSymlinks(skill); err == nil {
+				if item, ok := items[canonical]; ok && item.Kind == "skill" {
+					item.Name = entry.Name()
+					if shipped := shippedBy(cfg, bundled, skill); shipped != "" {
+						item.Builtin = shipped
+					}
+					items[canonical] = item
+				}
+			}
+		}
+	}
 	for _, spec := range []struct {
 		path, kind, provider, scope string
 		editable, deletable         bool
 	}{
-		{under(cfg.SharedHome, "RULES.md"), "rule", "Shared", "Global", true, true},
-		{under(cfg.ClaudeHome, "CLAUDE.md"), "rule", "Claude", "Global", true, true},
-		{under(cfg.CodexHome, "AGENTS.md"), "rule", "Codex", "Global", true, true},
-		{under(cfg.HermesHome, "SOUL.md"), "rule", "Hermes", "Global", true, true},
-		{under(cfg.ClaudeHome, "settings.json"), "hook", "Claude", "Global config", true, false},
-		{under(cfg.ClaudeHome, "settings.local.json"), "hook", "Claude", "Global config", true, false},
-		{under(cfg.CodexHome, "hooks.json"), "hook", "Codex", "Global config", true, false},
-		{under(cfg.HermesHome, "config.yaml"), "hook", "Hermes", "Global config", false, false},
-		{under(cfg.HermesHome, "shell-hooks-allowlist.json"), "hook", "Hermes", "Global config", true, false},
+		{under(cfg.SharedHome, "RULES.md"), "rule", "Shared", scopeGlobal, true, true},
+		{under(cfg.ClaudeHome, "CLAUDE.md"), "rule", "Claude", scopeGlobal, true, true},
+		{under(cfg.CodexHome, "AGENTS.md"), "rule", "Codex", scopeGlobal, true, true},
+		{under(cfg.HermesHome, "SOUL.md"), "rule", "Hermes", scopeGlobal, true, true},
+		{under(cfg.ClaudeHome, "settings.json"), "hook", "Claude", scopeGlobalConfig, true, false},
+		{under(cfg.ClaudeHome, "settings.local.json"), "hook", "Claude", scopeGlobalConfig, true, false},
+		{under(cfg.CodexHome, "hooks.json"), "hook", "Codex", scopeGlobalConfig, true, false},
+		{under(cfg.HermesHome, "config.yaml"), "hook", "Hermes", scopeGlobalConfig, false, false},
+		{under(cfg.HermesHome, "shell-hooks-allowlist.json"), "hook", "Hermes", scopeGlobalConfig, true, false},
 	} {
 		add(spec.path, spec.kind, spec.provider, spec.scope, spec.editable, spec.deletable)
 	}
-	addDir(under(cfg.SharedHome, "runtime"), "rule", "Shared", "Global")
-	addDir(under(cfg.SharedHome, "hooks"), "hook", "Shared", "Global")
-	addDir(under(cfg.ClaudeHome, "hooks"), "hook", "Claude", "Global")
-	addDir(under(cfg.CodexHome, "rules"), "rule", "Codex", "Global")
-	addDir(under(cfg.CodexHome, "hooks"), "hook", "Codex", "Global")
-	addDir(under(cfg.HermesHome, "memories"), "memory", "Hermes", "Global")
-	addDir(under(cfg.HermesHome, "hooks"), "hook", "Hermes", "Global")
-	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
-		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
+	addDir(under(cfg.SharedHome, "runtime"), "rule", "Shared", scopeGlobal)
+	addDir(under(cfg.SharedHome, "hooks"), "hook", "Shared", scopeGlobal)
+	addDir(under(cfg.ClaudeHome, "hooks"), "hook", "Claude", scopeGlobal)
+	addDir(under(cfg.CodexHome, "rules"), "rule", "Codex", scopeGlobal)
+	addDir(under(cfg.CodexHome, "hooks"), "hook", "Codex", scopeGlobal)
+	addDir(under(cfg.HermesHome, "memories"), "memory", "Hermes", scopeGlobal)
+	addDir(under(cfg.HermesHome, "hooks"), "hook", "Hermes", scopeGlobal)
+	addSkills(under(cfg.SharedHome, "skills"), "Shared", scopeGlobal, 0)
+	addSkills(under(cfg.ClaudeHome, "skills"), "Claude", scopeGlobal, 0)
+	addSkills(under(cfg.CodexHome, "skills"), "Codex", scopeGlobal, 0)
+	addSkills(under(cfg.HermesHome, "skills"), "Hermes", scopeGlobal, 0)
+	if external, disabled := hermesSkillConfig(cfg.HermesHome); len(external) > 0 {
+		skipSkills = disabled
+		for _, dir := range external {
+			addSkills(dir, "Hermes", scopeGlobal, 0)
+		}
+		skipSkills = nil
+	}
+	for _, p := range installedPlugins(cfg.ClaudeHome) {
+		scope := scopeGlobal
+		if p.projectPath != "" && p.scope != "user" {
+			scope = p.projectPath
+		}
+		name, _, _ := strings.Cut(p.key, "@")
+		for _, skill := range glob(filepath.Join(p.installPath, "skills", "*", "SKILL.md")) {
+			add(skill, "skill", "Claude", scope, false, false)
+			canonical, err := filepath.EvalSymlinks(skill)
+			if err != nil {
+				continue
+			}
+			if item, ok := items[canonical]; ok && item.Kind == "skill" {
+				item.Name, item.Plugin = name+":"+filepath.Base(filepath.Dir(skill)), p.key
+				if !p.enabled {
+					item.Off = "plugin " + p.key + " is not enabled"
+				}
+				items[canonical] = item
+			}
+		}
 	}
 	for _, profile := range glob(under(cfg.HermesHome, "profiles", "*")) {
 		name := filepath.Base(profile)
@@ -148,14 +237,73 @@ func List(cfg Config) ([]Item, error) {
 				}
 				add(filepath.Join(dir, name), kind, "Project", dir, true, true)
 			}
-			for _, spec := range []struct{ path, provider string }{{filepath.Join(".claude", "settings.json"), "Claude"}, {filepath.Join(".claude", "settings.local.json"), "Claude"}, {filepath.Join(".codex", "hooks.json"), "Codex"}} {
+			for _, spec := range []struct{ path, provider string }{{filepath.Join(".claude", "settings.json"), "Claude"}, {filepath.Join(".claude", "settings.local.json"), "Claude"}, {filepath.Join(".codex", "hooks.json"), "Codex"}, {filepath.Join(".codex", "config.toml"), "Codex"}} {
 				add(filepath.Join(dir, spec.path), "hook", spec.provider, dir+" config", true, false)
 			}
 			addDir(filepath.Join(dir, ".claude", "memory"), "memory", "Claude", dir)
 			addDir(filepath.Join(dir, ".claude", "hooks"), "hook", "Claude", dir)
 			addDir(filepath.Join(dir, ".codex", "hooks"), "hook", "Codex", dir)
 			addDir(filepath.Join(dir, ".hermes", "hooks"), "hook", "Hermes", dir)
+			addSkills(filepath.Join(dir, ".claude", "skills"), "Claude", dir, 0)
+			addSkills(filepath.Join(dir, ".agents", "skills"), "Shared", dir, 0)
+			addSkills(filepath.Join(dir, ".codex", "skills"), "Codex", dir, 0)
+			addSkills(filepath.Join(dir, "skills"), "Project", dir, 0)
+			addSkills(filepath.Join(dir, ".hermes", "skills"), "Hermes", dir, 0)
+			addDir(filepath.Join(dir, ".claude", "rules"), "rule", "Claude", dir)
+			for _, name := range []string{".hermes.md", "HERMES.md"} {
+				add(filepath.Join(dir, name), "rule", "Hermes", dir, true, true)
+			}
+			addDir(under(cfg.ClaudeHome, "projects", claudeProjectName(dir), "memory"), "memory", "Claude", dir)
 		}
+	}
+	runBy := map[string][]string{}
+	for _, source := range []struct {
+		tool     string
+		configs  []string
+		commands func(string) []string
+	}{
+		{"Claude", []string{under(cfg.ClaudeHome, "settings.json"), under(cfg.ClaudeHome, "settings.local.json")}, jsonHookCommands},
+		{"Codex", []string{under(cfg.CodexHome, "hooks.json")}, jsonHookCommands},
+		{"Hermes", []string{under(cfg.HermesHome, "config.yaml"), under(cfg.HermesHome, "shell-hooks-allowlist.json")}, nil},
+	} {
+		var commands []string
+		if source.commands == nil {
+			commands = hermesHookCommands(cfg.HermesHome)
+		}
+		for _, config := range source.configs {
+			if source.commands != nil {
+				own := source.commands(config)
+				commands = append(commands, own...)
+				markEmptyHookConfig(items, config, len(own) == 0, config)
+			}
+		}
+		if source.commands == nil {
+			for _, config := range source.configs {
+				markEmptyHookConfig(items, config, len(commands) == 0, source.configs[0])
+			}
+		}
+		for _, script := range commandScripts(commands) {
+			if !slices.Contains(runBy[script], source.tool) {
+				runBy[script] = append(runBy[script], source.tool)
+			}
+		}
+	}
+	for canonical, item := range items {
+		if item.Kind != "hook" || !item.Global || !hookFile(item.Name) {
+			continue
+		}
+		item.RunBy = runBy[canonical]
+		slices.Sort(item.RunBy)
+		if len(item.RunBy) == 0 {
+			item.Off = "no hook config runs it"
+		}
+		items[canonical] = item
+	}
+	for _, project := range glob(under(cfg.ClaudeHome, "projects", "*")) {
+		addDir(filepath.Join(project, "memory"), "memory", "Claude", filepath.Base(project))
+	}
+	if !cfg.KeepCopies {
+		collapseCopies(items)
 	}
 	out := make([]Item, 0, len(items))
 	for _, item := range items {
@@ -173,14 +321,34 @@ func List(cfg Config) ([]Item, error) {
 	return out, nil
 }
 
+// ForQuery adds the folder a path query names to the workspaces, as Search lists it.
+func ForQuery(cfg Config, query string) Config {
+	if dir := pathQuery(strings.TrimSpace(query)); dir != "" {
+		cfg.Workspaces = append(slices.Clone(cfg.Workspaces), dir)
+	}
+	return cfg
+}
+
 func Search(cfg Config, query string) ([]Item, error) {
+	query = strings.TrimSpace(query)
+	dir := pathQuery(query)
+	cfg = ForQuery(cfg, query)
 	items, err := List(cfg)
-	if err != nil || strings.TrimSpace(query) == "" {
+	if err != nil || query == "" {
 		return items, err
 	}
-	query = strings.ToLower(strings.TrimSpace(query))
+	applyProjectSettings(items, cfg, dir)
+	query = strings.ToLower(query)
 	filtered := items[:0]
 	for _, item := range items {
+		if item.Global {
+			filtered = append(filtered, item)
+			continue
+		}
+		if dir != "" && (item.Scope == dir || strings.HasPrefix(item.Scope, dir+string(filepath.Separator))) {
+			filtered = append(filtered, item)
+			continue
+		}
 		metadata := item.Name + " " + item.Path + " " + item.Scope + " " + item.Provider + " " + item.Kind
 		if strings.Contains(strings.ToLower(metadata), query) {
 			filtered = append(filtered, item)
@@ -233,6 +401,12 @@ func Save(cfg Config, id, expectedHash, content string) error {
 	if filepath.Ext(item.Path) == ".json" && !json.Valid([]byte(content)) {
 		return ErrInvalidContent
 	}
+	if filepath.Ext(item.Path) == ".toml" {
+		var parsed map[string]any
+		if _, err := toml.Decode(content, &parsed); err != nil {
+			return ErrInvalidContent
+		}
+	}
 	info, err := os.Lstat(item.Path)
 	if err != nil {
 		return err
@@ -278,6 +452,7 @@ func Delete(cfg Config, id, expectedHash string) error {
 }
 
 func find(cfg Config, id string) (Item, error) {
+	cfg.KeepCopies = true
 	items, err := List(cfg)
 	if err != nil {
 		return Item{}, err
@@ -289,6 +464,132 @@ func find(cfg Config, id string) (Item, error) {
 	}
 	return Item{}, ErrNotFound
 }
+
+func shippedBy(cfg Config, hermesBundled map[string]bool, skill string) string {
+	switch {
+	case cfg.HermesHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.HermesHome, "skills")+string(filepath.Separator)) && hermesBundled[filepath.Base(filepath.Dir(skill))]:
+		return "Hermes"
+	case cfg.CodexHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.CodexHome, "skills", ".system")+string(filepath.Separator)):
+		return "Codex"
+	case cfg.ClaudeHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.ClaudeHome, "skills", "synced")+string(filepath.Separator)):
+		return "claude.ai"
+	}
+	return ""
+}
+
+func hermesBundled(home string) map[string]bool {
+	names := map[string]bool{}
+	body, err := os.ReadFile(under(home, "skills", ".bundled_manifest"))
+	if err != nil {
+		return names
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		if name, _, ok := strings.Cut(line, ":"); ok {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+func markEmptyHookConfig(items map[string]Item, config string, empty bool, definedIn string) {
+	canonical, err := filepath.EvalSymlinks(config)
+	if err != nil {
+		return
+	}
+	if item, ok := items[canonical]; ok && item.Kind == "hook" && empty {
+		item.Off = "no hooks in " + definedIn
+		items[canonical] = item
+	}
+}
+
+// jsonHookCommands reads Claude settings or Codex hooks.json: {"hooks": {event: [{"hooks": [{"command": ...}]}]}}.
+func jsonHookCommands(path string) []string {
+	var config struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	body, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(body, &config) != nil {
+		return nil
+	}
+	var commands []string
+	for _, groups := range config.Hooks {
+		for _, group := range groups {
+			for _, hook := range group.Hooks {
+				commands = append(commands, hook.Command)
+			}
+		}
+	}
+	return commands
+}
+
+// commandScripts resolves the absolute script paths named anywhere in hook commands.
+func commandScripts(commands []string) []string {
+	home, _ := os.UserHomeDir()
+	var scripts []string
+	for _, command := range commands {
+		for _, field := range strings.Fields(command) {
+			field = strings.Trim(field, `'"`)
+			for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
+				if rest, ok := strings.CutPrefix(field, prefix); ok && home != "" {
+					field = filepath.Join(home, rest)
+				}
+			}
+			if !filepath.IsAbs(field) {
+				continue
+			}
+			if canonical, err := filepath.EvalSymlinks(field); err == nil {
+				scripts = append(scripts, canonical)
+			}
+		}
+	}
+	return scripts
+}
+
+func hermesHookCommands(home string) []string {
+	var config struct {
+		Hooks map[string][]struct {
+			Command string `yaml:"command"`
+		} `yaml:"hooks"`
+	}
+	body, err := os.ReadFile(under(home, "config.yaml"))
+	if err != nil || yaml.Unmarshal(body, &config) != nil {
+		return nil
+	}
+	var commands []string
+	for _, specs := range config.Hooks {
+		for _, spec := range specs {
+			commands = append(commands, spec.Command)
+		}
+	}
+	return commands
+}
+
+func hermesSkillConfig(home string) (external []string, disabled map[string]bool) {
+	var config struct {
+		Skills struct {
+			ExternalDirs []string `yaml:"external_dirs"`
+			Disabled     []string `yaml:"disabled"`
+		} `yaml:"skills"`
+	}
+	body, err := os.ReadFile(under(home, "config.yaml"))
+	if err != nil || yaml.Unmarshal(body, &config) != nil {
+		return nil, nil
+	}
+	disabled = map[string]bool{}
+	for _, name := range config.Skills.Disabled {
+		disabled[name] = true
+	}
+	return config.Skills.ExternalDirs, disabled
+}
+
+var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// claudeProjectName is the folder Claude Code keeps a project's sessions and memory in.
+func claudeProjectName(dir string) string { return notAlnum.ReplaceAllString(dir, "-") }
 
 func glob(pattern string) []string { paths, _ := filepath.Glob(pattern); return paths }
 

@@ -12,8 +12,8 @@ import (
 
 const artifactBodyLimit = 512 << 10
 
-func (s *Server) artifactConfig() (artifact.Config, error) {
-	cfg := s.Artifacts
+func (s *Server) artifactConfig(query string) (artifact.Config, error) {
+	cfg := artifact.ForQuery(s.Artifacts, query)
 	sessions, err := s.Store.Sessions()
 	if err != nil {
 		return cfg, err
@@ -27,11 +27,12 @@ func (s *Server) artifactConfig() (artifact.Config, error) {
 }
 
 func (s *Server) artifacts(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.artifactConfig()
+	cfg, err := s.artifactConfig("")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	cfg.KeepCopies = r.URL.Query().Get("copies") == "1"
 	items, err := artifact.Search(cfg, r.URL.Query().Get("q"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -41,7 +42,7 @@ func (s *Server) artifacts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) artifact(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.artifactConfig()
+	cfg, err := s.artifactConfig(r.URL.Query().Get("q"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -58,12 +59,12 @@ func (s *Server) saveArtifact(w http.ResponseWriter, r *http.Request) {
 	if !artifactMutationAllowed(w, r) {
 		return
 	}
-	var req struct{ ID, Hash, Content string }
+	var req struct{ ID, Hash, Content, Query string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, artifactBodyLimit)).Decode(&req); err != nil || req.ID == "" || req.Hash == "" {
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
-	cfg, err := s.artifactConfig()
+	cfg, err := s.artifactConfig(req.Query)
 	if err == nil {
 		err = artifact.Save(cfg, req.ID, req.Hash, req.Content)
 	}
@@ -83,12 +84,12 @@ func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
 	if !artifactMutationAllowed(w, r) {
 		return
 	}
-	var req struct{ ID, Hash string }
+	var req struct{ ID, Hash, Query string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil || req.ID == "" || req.Hash == "" {
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
-	cfg, err := s.artifactConfig()
+	cfg, err := s.artifactConfig(req.Query)
 	if err == nil {
 		err = artifact.Delete(cfg, req.ID, req.Hash)
 	}

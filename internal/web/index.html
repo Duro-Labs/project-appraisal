@@ -6,12 +6,12 @@
 <title>Project appraisal</title>
 <style>
 :root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#6b6a65;--line:#e4e1d8;--accent:#2f5d8a;--sel:#eef3f8}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe6;--muted:#9a988f;--line:#2c2b28;--accent:#8db4dc;--sel:#1f2a35}}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe6;--muted:#9a988f;--line:#2c2b28;--accent:#8db4dc;--sel:#1f2a35;color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 header{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
-main{display:grid;grid-template-columns:minmax(260px,38%) 1fr;height:calc(100vh - 49px)}
-@media (max-width:720px){main{grid-template-columns:1fr;height:auto}}
+main{display:grid;grid-template-columns:minmax(260px,38%) 1fr;flex:1;min-height:0}
+@media (max-width:720px){body{height:auto;overflow:visible}main{grid-template-columns:1fr}}
 #tree{border-right:1px solid var(--line);overflow:auto;padding:6px 0}
 .g{padding:6px 16px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
 .g:hover,.g.on{background:var(--sel)}
@@ -34,54 +34,84 @@ textarea{width:100%;min-height:55vh;resize:vertical;font:13px/1.5 ui-monospace,m
 .artifact-row small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .kind{padding:10px 16px 4px;color:var(--muted);font-weight:600;text-transform:capitalize}
 .path{overflow-wrap:anywhere}
+tr.hit td{background:var(--sel)}
+.kind.global{color:var(--accent);border-top:2px solid var(--accent);margin-top:2px}
+.artifact-row.global{border-left:3px solid var(--accent);padding-left:13px}
+details.off summary{padding:10px 16px 4px;color:var(--muted);font-weight:600;cursor:pointer}
+details.off .artifact-row{opacity:.55}
+.badge.off{color:var(--muted);border-color:var(--muted)}
+.badge{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:6px;font-weight:400}
 </style>
 </head>
 <body>
-<header><strong>Project appraisal</strong><button id="tab-sessions" class="active">Sessions</button><button id="tab-artifacts">Memory, rules & hooks</button><input id="search" placeholder="Search names, paths and contents" hidden><span id="sum" class="n"></span></header>
+<header><strong>Project appraisal</strong><button id="tab-sessions" class="active">Sessions</button><button class="tab-kind" data-kind="memory">Memory</button><button class="tab-kind" data-kind="rule">Rules</button><button class="tab-kind" data-kind="skill">Skills</button><button class="tab-kind" data-kind="hook">Hooks</button><input id="search" placeholder="Filter by name, path, title or content"><label id="copies-toggle" class="n" hidden><input type="checkbox" id="copies"> Worktree copies</label><span id="sum" class="n"></span></header>
 <main><nav id="tree"></nav><section id="detail"><p class="n">Pick a group.</p></section></main>
 <script>
 const fmt = n => n >= 1e9 ? (n/1e9).toFixed(2)+'B' : n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'k' : String(n);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const label = g => g.Name || g.Suggested || g.ID;
-let groups = [], byId = {}, current = null;
-let tab = 'sessions', items = [], selectedArtifact = null, openedArtifact = null, searchTimer;
+let groups = [], byId = {}, current = null, stale = 0;
+let tab = 'sessions', kind = 'memory', items = [], selectedArtifact = null, openedArtifact = null, searchTimer;
 
 document.getElementById('tab-sessions').onclick = () => switchTab('sessions');
-document.getElementById('tab-artifacts').onclick = () => switchTab('artifacts');
+document.querySelectorAll('.tab-kind').forEach(el => el.onclick = () => { kind = el.dataset.kind; selectedArtifact = null; switchTab('artifacts'); });
 document.getElementById('search').oninput = () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(loadArtifacts, 180);
+  searchTimer = setTimeout(() => tab === 'artifacts' ? loadArtifacts() : refreshSessions(), 180);
 };
+
+document.getElementById('copies').onchange = () => loadArtifacts();
 
 function switchTab(next) {
   tab = next;
+  document.getElementById('copies-toggle').hidden = tab !== 'artifacts';
   document.getElementById('tab-sessions').classList.toggle('active', tab === 'sessions');
-  document.getElementById('tab-artifacts').classList.toggle('active', tab === 'artifacts');
-  document.getElementById('search').hidden = tab !== 'artifacts';
+  document.querySelectorAll('.tab-kind').forEach(el => el.classList.toggle('active', tab === 'artifacts' && el.dataset.kind === kind));
   if (tab === 'artifacts') loadArtifacts(); else load();
 }
 
 async function load(data) {
   data = data || await (await fetch('/api/groups')).json();
   if (tab !== 'sessions') return;
-  groups = data.groups; byId = Object.fromEntries(groups.map(g => [g.ID, g]));
-  const total = groups.filter(g => !g.ParentID).reduce((a, g) => a + g.TreeTotal, 0);
-  document.getElementById('sum').textContent = `${groups.length} groups · ${fmt(total)} tokens` + (data.stale ? ` · ${data.stale} stale decisions` : '');
+  groups = data.groups; byId = Object.fromEntries(groups.map(g => [g.ID, g])); stale = data.stale;
+  refreshSessions();
+}
+
+const tools = item => item.RunBy ? 'run by ' + item.RunBy.join(' + ') : [item.Provider, ...(item.Also || [])].join(' + ');
+const shipped = item => item.Builtin === 'Codex' ? 'built into Codex' : `from ${item.Builtin}`;
+const query = () => document.getElementById('search').value.trim().toLowerCase();
+const has = (q, ...fields) => fields.some(f => String(f ?? '').toLowerCase().includes(q));
+const sessionHit = (s, q) => q && has(q, s.Title, s.Cwd, s.Scope, s.Provider, s.ID);
+const groupHit = (g, q) => !q || has(q, label(g), g.Scope) || g.Sessions.some(s => sessionHit(s, q));
+
+function refreshSessions() {
+  if (tab !== 'sessions') return;
+  const q = query();
+  if (q) {
+    const hits = groups.filter(g => groupHit(g, q));
+    const tokens = hits.reduce((a, g) => a + g.Totals.Total, 0);
+    document.getElementById('sum').textContent = `${hits.length} of ${groups.length} groups match · ${fmt(tokens)} tokens`;
+  } else {
+    const total = groups.filter(g => !g.ParentID).reduce((a, g) => a + g.TreeTotal, 0);
+    document.getElementById('sum').textContent = `${groups.length} groups · ${fmt(total)} tokens` + (stale ? ` · ${stale} stale decisions` : '');
+  }
   renderTree();
   if (current && byId[current]) show(current);
   else document.getElementById('detail').innerHTML = '<p class="n">Pick a group.</p>';
 }
 
 function renderTree() {
-  const out = [];
+  const out = [], q = query();
+  const visible = g => groupHit(g, q) || (g.Children || []).some(id => byId[id] && visible(byId[id]));
   const walk = (g, depth) => {
+    if (!visible(g)) return;
     const roots = g.Sessions.filter(s => !s.Child).length;
     out.push(`<div class="g${g.ID === current ? ' on' : ''}" data-id="${esc(g.ID)}" style="padding-left:${16 + depth * 16}px"><span>${esc(label(g))} <span class="n">(${roots})</span></span><span class="n">${fmt(g.TreeTotal)}</span></div>`);
     (g.Children || []).map(id => byId[id]).filter(Boolean).sort((a, b) => b.TreeTotal - a.TreeTotal).forEach(c => walk(c, depth + 1));
   };
   groups.filter(g => !g.ParentID).forEach(g => walk(g, 0));
   const tree = document.getElementById('tree');
-  tree.innerHTML = out.join('');
+  tree.innerHTML = out.join('') || '<p class="n" style="padding:0 16px">No matching groups.</p>';
   tree.querySelectorAll('.g').forEach(el => el.onclick = () => { current = el.dataset.id; renderTree(); show(current); });
 }
 
@@ -101,7 +131,7 @@ function show(id) {
     .map(o => `<option value="${esc(o.Roots[0])}">${esc(label(o))}</option>`).join('');
   const models = Object.entries(t.ByModel || {}).sort((a, b) => b[1] - a[1])
     .map(([m, n]) => `<tr><td>${esc(m)}</td><td class="r">${fmt(n)}</td></tr>`).join('');
-  const rows = g.Sessions.map(s => `<tr><td>${s.Child ? '' : `<input type="checkbox" value="${esc(s.ID)}">`}</td><td>${s.Child ? '↳ ' : ''}<a href="#" data-s="${esc(s.ID)}">${esc(s.Title || s.ID)}</a></td><td>${esc(s.Provider)}</td><td>${esc((s.Start || '').slice(0, 10))}</td><td class="r">${fmt(s.Tokens)}</td></tr>`).join('');
+  const rows = g.Sessions.map(s => `<tr${sessionHit(s, query()) ? ' class="hit"' : ''}><td>${s.Child ? '' : `<input type="checkbox" value="${esc(s.ID)}">`}</td><td>${s.Child ? '↳ ' : ''}<a href="#" data-s="${esc(s.ID)}">${esc(s.Title || s.ID)}</a></td><td>${esc(s.Provider)}</td><td>${esc((s.Start || '').slice(0, 10))}</td><td class="r">${fmt(s.Tokens)}</td></tr>`).join('');
   document.getElementById('detail').innerHTML = `
     <h2>${esc(label(g))}</h2>
     <p class="n">${esc(g.Scope)} · ${fmt(t.Total)} tokens here, ${fmt(g.TreeTotal)} with nested groups · input ${fmt(t.Input)} · output ${fmt(t.Output)} · cache read ${fmt(t.CacheRead)} · cache write ${fmt(t.CacheWrite)}</p>
@@ -140,48 +170,68 @@ function show(id) {
 
 async function loadArtifacts() {
   const query = document.getElementById('search').value.trim();
-  const r = await fetch('/api/artifacts?q=' + encodeURIComponent(query));
+  const r = await fetch('/api/artifacts?q=' + encodeURIComponent(query) + (document.getElementById('copies').checked ? '&copies=1' : ''));
   if (!r.ok) { document.getElementById('detail').textContent = await r.text(); return; }
   const data = await r.json();
   if (tab !== 'artifacts' || query !== document.getElementById('search').value.trim()) return;
-  items = data.items || [];
-  document.getElementById('sum').textContent = `${items.length} matching items`;
+  const all = data.items || [];
+  items = all.filter(item => item.Kind === kind);
+  document.querySelectorAll('.tab-kind').forEach(el => {
+    const ofKind = all.filter(item => item.Kind === el.dataset.kind);
+    const global = ofKind.filter(item => item.Global && !item.Off && !item.Builtin).length;
+    el.textContent = el.textContent.replace(/ \(.*\)$/, '') + ` (${ofKind.filter(item => !item.Global).length}${global ? ` + ${global} global` : ''})`;
+  });
+  const local = items.filter(item => !item.Global).length, global = items.filter(item => item.Global && !item.Off && !item.Builtin).length;
+  const off = items.filter(item => item.Off), builtin = items.filter(item => item.Builtin && !item.Off);
+  document.getElementById('sum').textContent = `${local} matching items · ${global} global, always on` + (builtin.length ? ` · ${builtin.length} built into the tools` : '') + (off.length ? ` · ${off.length} turned off here` : '');
   renderArtifacts();
   if (selectedArtifact && items.some(item => item.ID === selectedArtifact)) showArtifact(selectedArtifact);
-  else { selectedArtifact = null; openedArtifact = null; document.getElementById('detail').innerHTML = '<p class="n">Pick a memory, rule or hook.</p>'; }
+  else { selectedArtifact = null; openedArtifact = null; document.getElementById('detail').innerHTML = `<p class="n">Pick a ${kind === 'memory' ? 'memory file' : kind}.</p>`; }
 }
 
 function renderArtifacts() {
   const tree = document.getElementById('tree');
+  const row = item => `<button class="artifact-row${item.Global ? ' global' : ''}${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(tools(item))} · ${esc(item.Scope)}${item.Builtin ? ` · ${shipped(item)}` : ''}${item.Plugin ? ` · plugin ${esc(item.Plugin)}` : ''}${item.Copies ? ` · +${item.Copies.length} worktree ${item.Copies.length === 1 ? 'copy' : 'copies'}` : ''}${!item.Off && item.OffFor ? ` · off for ${esc(Object.keys(item.OffFor).join(', '))} here` : ''}</small></button>`;
+  const global = items.filter(item => item.Global && !item.Off && !item.Builtin), local = items.filter(item => !item.Global), off = items.filter(item => item.Off);
+  const builtin = items.filter(item => item.Builtin && !item.Off);
   const out = [];
-  for (const kind of ['memory', 'rule', 'hook']) {
-    const matching = items.filter(item => item.Kind === kind);
-    if (!matching.length) continue;
-    out.push(`<div class="kind">${kind}s (${matching.length})</div>`);
-    out.push(...matching.map(item => `<button class="artifact-row${item.ID === selectedArtifact ? ' on' : ''}" data-id="${esc(item.ID)}"><strong>${esc(item.Name)}</strong><small>${esc(item.Provider)} · ${esc(item.Scope)}</small></button>`));
+  if (global.length) {
+    out.push(`<div class="kind global">Always on — your global setup (${global.length})</div>`);
+    out.push(...global.map(row));
   }
-  tree.innerHTML = out.join('') || '<p class="n" style="padding:0 16px">No matching items.</p>';
+  for (const provider of [...new Set(local.map(item => item.Provider))]) {
+    const matching = local.filter(item => item.Provider === provider);
+    out.push(`<div class="kind">${esc(provider)} (${matching.length})</div>`);
+    out.push(...matching.map(row));
+  }
+  if (!local.length) out.push('<p class="n" style="padding:0 16px">No matching items.</p>');
+  if (builtin.length) out.push(`<details class="off"${builtin.some(item => item.ID === selectedArtifact) ? ' open' : ''}><summary>Built into the tools (${builtin.length})</summary>${builtin.map(row).join('')}</details>`);
+  if (off.length) out.push(`<details class="off"${off.some(item => item.ID === selectedArtifact) ? ' open' : ''}><summary>Turned off here (${off.length})</summary>${off.map(row).join('')}</details>`);
+  tree.innerHTML = out.join('');
   tree.querySelectorAll('.artifact-row').forEach(el => el.onclick = () => { selectedArtifact = el.dataset.id; renderArtifacts(); showArtifact(selectedArtifact); });
 }
 
 async function showArtifact(id) {
-  const r = await fetch('/api/artifact?id=' + encodeURIComponent(id));
+  const r = await fetch('/api/artifact?id=' + encodeURIComponent(id) + '&q=' + encodeURIComponent(document.getElementById('search').value.trim()));
   if (!r.ok) { document.getElementById('detail').textContent = await r.text(); return; }
   const data = await r.json();
   if (tab !== 'artifacts' || selectedArtifact !== id) return;
   openedArtifact = data.item;
-  const item = data.item;
+  const listed = items.find(entry => entry.ID === id) || {};
+  const item = {...data.item, Off: listed.Off || '', OffFor: listed.OffFor || null, Also: listed.Also || data.item.Also, RunBy: listed.RunBy || data.item.RunBy};
   document.getElementById('detail').innerHTML = `
-    <h2>${esc(item.Name)}</h2>
-    <p class="n">${esc(item.Provider)} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
+    <h2>${esc(item.Name)}${item.Off ? '<span class="badge off">global · turned off here</span>' : item.Global ? '<span class="badge">global · always on</span>' : ''}${item.Builtin ? `<span class="badge">${esc(shipped(item))}</span>` : ''}</h2>
+    <p class="n">${esc(tools(item))} · ${esc(item.Kind)} · ${esc(item.Scope)} · ${item.Size} bytes</p>
     <p class="path"><code>${esc(item.Path)}</code></p>
+    ${listed.Copies ? `<p class="n">Same file in ${listed.Copies.length} other worktree${listed.Copies.length === 1 ? '' : 's'}:</p>${listed.Copies.map(path => `<p class="path"><code>${esc(path)}</code></p>`).join('')}` : ''}
+    ${item.OffFor ? Object.entries(item.OffFor).map(([tool, why]) => `<p class="n">Off for ${esc(tool)} via ${esc(why)}</p>`).join('') : ''}
     ${item.Error ? `<p class="n">${esc(item.Error)}</p>` : ''}
     <textarea id="artifact-content" ${item.Editable ? '' : 'readonly'}></textarea>
     <div class="row">${item.Editable ? '<button id="save-artifact">Save changes</button>' : '<span class="n">Read-only</span>'}${item.Deletable ? '<button id="delete-artifact">Delete file…</button>' : ''}</div>`;
   document.getElementById('artifact-content').value = data.content;
   const save = document.getElementById('save-artifact');
   if (save) save.onclick = async () => {
-    const response = await fetch('/api/artifact', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash, Content: document.getElementById('artifact-content').value})});
+    const response = await fetch('/api/artifact', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash, Content: document.getElementById('artifact-content').value, Query: document.getElementById('search').value.trim()})});
     if (!response.ok) { alert(await response.text()); return; }
     const updated = await response.json();
     openedArtifact = updated.item;
@@ -190,7 +240,7 @@ async function showArtifact(id) {
   const remove = document.getElementById('delete-artifact');
   if (remove) remove.onclick = async () => {
     if (!confirm(`Delete this file permanently?\n${item.Path}`)) return;
-    const response = await fetch('/api/artifact', {method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash})});
+    const response = await fetch('/api/artifact', {method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ID: item.ID, Hash: item.Hash, Query: document.getElementById('search').value.trim()})});
     if (!response.ok) { alert(await response.text()); return; }
     selectedArtifact = null;
     await loadArtifacts();
