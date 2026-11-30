@@ -1,4 +1,4 @@
-package artifact
+package scan
 
 import (
 	"encoding/json"

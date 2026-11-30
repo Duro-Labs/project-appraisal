@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+
+	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
 func write(t *testing.T, path, body string) {
@@ -503,7 +505,7 @@ func TestWorktreeCopiesCollapseIntoTheMainCheckoutUnlessKept(t *testing.T) {
 	if err != nil || len(all) != 6 {
 		t.Fatalf("kept copies = %d, %v", len(all), err)
 	}
-	if _, body, err := Read(Config{Workspaces: []string{wt, main}}, idFor(wtSame)); err != nil || body != "same" {
+	if _, body, err := Read(Config{Workspaces: []string{wt, main}}, scan.IDFor(wtSame)); err != nil || body != "same" {
 		t.Fatalf("collapsed copy must stay readable: %q, %v", body, err)
 	}
 }
