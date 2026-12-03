@@ -11,6 +11,21 @@ a{color:var(--accent)}
 .app-header a{margin-left:auto}
 main{min-height:calc(100vh - 54px)}
 .placeholder{padding:16px;color:var(--muted)}
+.muted{color:var(--muted)}
+.sessions-layout{display:grid;grid-template-columns:minmax(260px,30%) minmax(0,1fr);min-height:calc(100vh - 54px)}
+.sessions-sidebar{border-right:1px solid var(--line);padding:16px;overflow:auto}
+.detail-column{padding:16px 24px;min-width:0;overflow:auto}
+.search-label{display:grid;gap:5px}
+.search-label input{width:100%}
+.tree-list{display:grid;gap:2px}
+.tree-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border:0;background:transparent;padding:8px}
+.tree-row[aria-current="true"]{background:var(--sel)}
+.control-row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.control-row input,.control-row select{min-width:200px}
+.text-button{padding:0;border:0;background:transparent;color:var(--accent);text-align:left}
+.numeric{text-align:right}
+.hit{background:var(--sel)}
+@media(max-width:750px){.sessions-layout{grid-template-columns:1fr}.sessions-sidebar{border-right:0;border-bottom:1px solid var(--line);max-height:35vh}.detail-column{padding:16px}}
 .badge{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:6px}
 table{border-collapse:collapse;width:100%;margin:8px 0}
 td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
