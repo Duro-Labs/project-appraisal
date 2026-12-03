@@ -52,3 +52,26 @@ func TestCursorGlobalAndProjectFiles(t *testing.T) {
 		t.Fatalf("empty project hook config = %+v", h)
 	}
 }
+
+func TestCursorWorkspacesFromStorageAndProjects(t *testing.T) {
+	root := t.TempDir()
+	user := filepath.Join(root, "Cursor", "User")
+	single, multiA, multiB, named := filepath.Join(root, "single"), filepath.Join(root, "multi", "a"), filepath.Join(root, "b"), filepath.Join(root, "named_dir")
+	for _, dir := range []string{single, multiA, multiB, named} {
+		write(t, filepath.Join(dir, "README"), "")
+	}
+	wsFile := filepath.Join(root, "multi", "team.code-workspace")
+	write(t, wsFile, `{"folders":[{"path":"a"},{"path":"`+multiB+`"}]}`)
+	write(t, filepath.Join(user, "workspaceStorage", "1", "workspace.json"), `{"folder":"file://`+single+`"}`)
+	write(t, filepath.Join(user, "workspaceStorage", "2", "workspace.json"), `{"workspace":"file://`+wsFile+`"}`)
+	write(t, filepath.Join(user, "workspaceStorage", "3", "workspace.json"), `{"folder":"file:///gone/away"}`)
+	cursor := filepath.Join(root, "cursorhome")
+	write(t, filepath.Join(cursor, "projects", claudeProjectName(named)[1:], "agent-transcripts", "x.jsonl"), "{}")
+	write(t, filepath.Join(cursor, "projects", "1785696816763", "canvases", "x"), "")
+	got := CursorWorkspaces(cursor, []string{user, filepath.Join(root, "missing")})
+	want := []string{filepath.Join(root, "b"), multiA, named, single}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("workspaces = %v, want %v", got, want)
+	}
+}

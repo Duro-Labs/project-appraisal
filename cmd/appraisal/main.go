@@ -17,6 +17,7 @@ import (
 	"appraisal/internal/store"
 	"appraisal/internal/sweep"
 	"appraisal/internal/web"
+	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
 const usage = `usage: appraisal <sweep|status|serve> [flags]
@@ -102,7 +103,7 @@ func main() {
 			CursorHome: filepath.Join(home, ".cursor"),
 			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, dataHome)),
 			SharedHome: filepath.Join(home, ".agents"),
-		}}
+		}, CursorUserDirs: scan.CursorUserDirs(home)}
 		fmt.Printf("http://%s\n", *addr)
 		if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 			fatal(err)

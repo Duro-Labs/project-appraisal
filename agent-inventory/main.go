@@ -50,7 +50,7 @@ func main() {
 		KeepCopies: *copies,
 	}
 	if !*noSessions {
-		cfg.Workspaces = scan.SessionWorkspaces(filepath.Join(cfg.ClaudeHome, "projects"), cfg.CodexHome, cfg.HermesHome)
+		cfg.Workspaces = scan.SessionWorkspaces(scan.SessionHomes{ClaudeProjects: filepath.Join(cfg.ClaudeHome, "projects"), CodexHome: cfg.CodexHome, HermesHome: cfg.HermesHome, CursorHome: cfg.CursorHome, CursorUserDirs: scan.CursorUserDirs(home)})
 	}
 	for _, root := range scanRoots {
 		cfg.Workspaces = append(cfg.Workspaces, scan.ScanRepos(absolute(root), *depth)...)

@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"appraisal/internal/artifact"
+	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
 const artifactBodyLimit = 512 << 10
@@ -23,6 +24,7 @@ func (s *Server) artifactConfig(query string) (artifact.Config, error) {
 			cfg.Workspaces = append(cfg.Workspaces, session.Cwd)
 		}
 	}
+	cfg.Workspaces = append(cfg.Workspaces, scan.CursorWorkspaces(cfg.CursorHome, s.CursorUserDirs)...)
 	return cfg, nil
 }
 

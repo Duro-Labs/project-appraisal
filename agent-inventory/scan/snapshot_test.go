@@ -94,7 +94,7 @@ func TestSessionWorkspacesReadsClaudeAndCodexCwds(t *testing.T) {
 	write(t, filepath.Join(claude, "-a", "s.jsonl"), "{\"type\":\"summary\"}\n{\"cwd\":\"/work/a\",\"type\":\"user\"}\n")
 	write(t, filepath.Join(codex, "sessions", "2026", "rollout-x.jsonl"), "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/work/b\"}}\n")
 	write(t, filepath.Join(codex, "sessions", "2026", "other.jsonl"), "{\"payload\":{\"cwd\":\"/work/ignored\"}}\n")
-	got := SessionWorkspaces(claude, codex, "")
+	got := SessionWorkspaces(SessionHomes{ClaudeProjects: claude, CodexHome: codex})
 	if strings.Join(got, ",") != "/work/a,/work/b" {
 		t.Fatalf("workspaces = %v", got)
 	}
@@ -107,7 +107,7 @@ func TestPrunedClaudeProjectStillNamesItsFolder(t *testing.T) {
 	write(t, filepath.Join(root, "client-x", "README"), "")
 	claude := filepath.Join(root, "projects")
 	write(t, filepath.Join(claude, claudeProjectName(project), "memory", "MEMORY.md"), "remembered")
-	got := SessionWorkspaces(claude, "", "")
+	got := SessionWorkspaces(SessionHomes{ClaudeProjects: claude})
 	if len(got) != 1 || got[0] != project {
 		t.Fatalf("workspaces = %v, want [%s]", got, project)
 	}

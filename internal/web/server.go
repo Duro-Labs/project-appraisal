@@ -26,6 +26,8 @@ type Server struct {
 	Store     *store.Store
 	Threshold float64
 	Artifacts artifact.Config
+
+	CursorUserDirs []string
 }
 
 type sessionView struct {
