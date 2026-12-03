@@ -24,8 +24,8 @@ func makeDB(t *testing.T, path string, withUsage bool) {
 		  started_at REAL NOT NULL, ended_at REAL, last_activity_at REAL, model TEXT, billing_provider TEXT,
 		  input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, reasoning_tokens INTEGER, api_call_count INTEGER)`,
 		`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, tool_name TEXT, timestamp REAL)`,
-		`INSERT INTO sessions VALUES ('p1','tui',NULL,'/data/Code/x','main','Plan the week',1000.5,2000,2100,'m1','openrouter',10,2,100,0,0,3)`,
-		`INSERT INTO sessions VALUES ('c1','subagent','p1','/data/Code/x',NULL,NULL,1500,1600,NULL,'m2','openrouter',5,1,0,0,0,1)`,
+		`INSERT INTO sessions VALUES ('p1','tui',NULL,'/work/example-app','main','Plan the week',1000.5,2000,2100,'m1','openrouter',10,2,100,0,0,3)`,
+		`INSERT INTO sessions VALUES ('c1','subagent','p1','/work/example-app',NULL,NULL,1500,1600,NULL,'m2','openrouter',5,1,0,0,0,1)`,
 		`INSERT INTO messages(session_id, role, content) VALUES ('p1','user','Plan the week for Duro-Labs/demo#9')`,
 		`INSERT INTO messages(session_id, role, content) VALUES ('p1','assistant','First answer')`,
 		`INSERT INTO messages(session_id, role, content, tool_name) VALUES ('p1','tool','ok','terminal')`,
@@ -67,7 +67,7 @@ func TestReadWithModelUsage(t *testing.T) {
 	if c.ParentID != "hermes:default:p1" || p.ParentID != "" || p.Profile != "default" || p.Provider != "hermes" {
 		t.Fatalf("ids: p=%+v c=%+v", p, c)
 	}
-	if p.Cwd != "/data/Code/x" || p.Branch != "main" || p.Title != "Plan the week" {
+	if p.Cwd != "/work/example-app" || p.Branch != "main" || p.Title != "Plan the week" {
 		t.Errorf("meta: %+v", p)
 	}
 	if len(p.Usage) != 1 || p.Usage[0].Input != 10 || p.Usage[0].CacheRead != 100 || p.Usage[0].Calls != 3 || p.Usage[0].BillingProvider != "openrouter" {

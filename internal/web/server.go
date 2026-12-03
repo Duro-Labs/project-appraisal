@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"appraisal/internal/api"
 	"appraisal/internal/artifact"
+	"appraisal/internal/catalog"
 	"appraisal/internal/group"
 	"appraisal/internal/model"
 	"appraisal/internal/store"
@@ -26,24 +28,9 @@ type Server struct {
 	Store     *store.Store
 	Threshold float64
 	Artifacts artifact.Config
+	Catalog   *catalog.Catalog
 
 	CursorUserDirs []string
-}
-
-type sessionView struct {
-	ID, Provider, Title, Scope, Cwd string
-	Start                           time.Time
-	Tokens                          int64
-	Child                           bool
-}
-
-type groupView struct {
-	ID, Name, Suggested, ParentID, Scope string
-	Roots, Children                      []string
-	Totals                               group.Totals
-	TreeTotal                            int64
-	Start, End                           time.Time
-	Sessions                             []sessionView
 }
 
 func (s *Server) Handler() http.Handler {
@@ -54,6 +41,13 @@ func (s *Server) Handler() http.Handler {
 		w.Write(page)
 	})
 	mux.HandleFunc("GET /api/groups", s.groups)
+	mux.HandleFunc("GET /api/workspaces", s.withCatalog(s.workspaces))
+	mux.HandleFunc("GET /api/workspaces/{id}/items", s.withCatalog(s.workspaceItems))
+	mux.HandleFunc("GET /api/catalog/items", s.withCatalog(s.catalogItems))
+	mux.HandleFunc("GET /api/sources", s.withCatalog(s.sources))
+	mux.HandleFunc("GET /api/items/{id}", s.withCatalog(s.item))
+	mux.HandleFunc("GET /api/items/{id}/diff", s.withCatalog(s.diff))
+	mux.HandleFunc("GET /api/blobs/{sha}", s.withCatalog(s.blob))
 	mux.HandleFunc("GET /api/session", s.session)
 	mux.HandleFunc("POST /api/decisions", s.decide)
 	mux.HandleFunc("GET /api/artifacts", s.artifacts)
@@ -97,18 +91,34 @@ func (s *Server) groups(w http.ResponseWriter, r *http.Request) {
 	for _, ss := range in.Sessions {
 		byID[ss.ID] = ss
 	}
-	views := make([]groupView, 0, len(gs))
+	views := make([]api.Group, 0, len(gs))
 	for _, g := range gs {
-		v := groupView{ID: g.ID, Name: g.Name, Suggested: g.Suggested, ParentID: g.ParentID, Scope: g.Scope,
-			Roots: g.Roots, Children: g.Children, Totals: g.Totals, TreeTotal: g.TreeTotal, Start: g.Start, End: g.End}
+		roots, children := g.Roots, g.Children
+		if roots == nil {
+			roots = []string{}
+		}
+		if children == nil {
+			children = []string{}
+		}
+		byModel, byProvider := g.Totals.ByModel, g.Totals.ByProvider
+		if byModel == nil {
+			byModel = map[string]int64{}
+		}
+		if byProvider == nil {
+			byProvider = map[string]int64{}
+		}
+		v := api.Group{ID: g.ID, Name: g.Name, Suggested: g.Suggested, ParentID: g.ParentID, Scope: g.Scope,
+			Roots: roots, Children: children, TreeTotal: g.TreeTotal, Start: g.Start, End: g.End, Sessions: []api.Session{},
+			Totals: api.Totals{Input: g.Totals.Input, Output: g.Totals.Output, CacheRead: g.Totals.CacheRead, CacheWrite: g.Totals.CacheWrite,
+				Reasoning: g.Totals.Reasoning, Calls: g.Totals.Calls, Total: g.Totals.Total, ByModel: byModel, ByProvider: byProvider}}
 		for _, id := range g.Sessions {
 			ss := byID[id]
-			v.Sessions = append(v.Sessions, sessionView{ID: id, Provider: ss.Provider, Title: ss.Title, Scope: derived[id].Scope, Cwd: ss.Cwd,
+			v.Sessions = append(v.Sessions, api.Session{ID: id, Provider: ss.Provider, Title: ss.Title, Scope: derived[id].Scope, Cwd: ss.Cwd,
 				Start: ss.StartedAt, Tokens: ss.TotalTokens(), Child: ss.ParentID != ""})
 		}
 		views = append(views, v)
 	}
-	writeJSON(w, map[string]any{"groups": views, "stale": len(stale)})
+	writeJSON(w, api.Groups{Groups: views, Stale: len(stale)})
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
@@ -120,8 +130,13 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, ss := range in.Sessions {
 		if ss.ID == id {
-			writeJSON(w, map[string]any{"ID": ss.ID, "Provider": ss.Provider, "Title": ss.Title, "Cwd": ss.Cwd,
-				"Branch": ss.Branch, "Start": ss.StartedAt, "End": ss.EndedAt, "Usage": ss.Usage, "Card": derived[id].Card})
+			usage := make([]api.Usage, 0, len(ss.Usage))
+			for _, u := range ss.Usage {
+				usage = append(usage, api.Usage{Model: u.Model, BillingProvider: u.BillingProvider, Input: u.Input, Output: u.Output,
+					CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, Calls: u.Calls})
+			}
+			writeJSON(w, api.SessionDetail{ID: ss.ID, Provider: ss.Provider, Title: ss.Title, Cwd: ss.Cwd, Branch: ss.Branch,
+				Start: ss.StartedAt, End: ss.EndedAt, Usage: usage, Card: derived[id].Card})
 			return
 		}
 	}
@@ -140,12 +155,12 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "send application/json", http.StatusUnsupportedMediaType)
 		return
 	}
-	var d model.Decision
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&d); err != nil {
+	var input api.Decision
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&input); err != nil {
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
-	d.ID = 0
+	d := model.Decision{Kind: input.Kind, A: input.A, B: input.B, Name: input.Name}
 	if err := model.ValidDecision(d); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
