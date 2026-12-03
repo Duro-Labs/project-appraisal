@@ -38,14 +38,14 @@ func main() {
 	}
 	cmd := os.Args[1]
 	if cmd == "catalog" {
-		if err := catalogMain(os.Args[2:], home, envOr("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))); err != nil {
+		if err := catalogMain(os.Args[2:], home, dataHome(home, os.Getenv)); err != nil {
 			fatal(err)
 		}
 		return
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	dataHome := envOr("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
-	data := fs.String("data", filepath.Join(dataHome, "project-appraisal"), "data directory")
+	xdgData := dataHome(home, os.Getenv)
+	data := fs.String("data", filepath.Join(xdgData, "project-appraisal"), "data directory")
 	vault := fs.String("vault", os.Getenv("APPRAISAL_VAULT"), "Obsidian Vault root (opt-in connector; default $APPRAISAL_VAULT, else hoard's HOARD_VAULT_ROOT, else off)")
 	threshold := fs.Float64("threshold", 0.85, "JEV probability needed to link two sessions")
 	noJudge := fs.Bool("no-judge", false, "sweep: skip JEV calls")
@@ -67,7 +67,7 @@ func main() {
 
 	switch cmd {
 	case "sweep":
-		hermesHome := envOr("HERMES_HOME", defaultHermesHome(home, dataHome))
+		hermesHome := envOr("HERMES_HOME", defaultHermesHome(home, xdgData))
 		cfg := sweep.Config{
 			ClaudeProjects: filepath.Join(envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), "projects"),
 			ClaudeArchives: claudeArchives(*data),
@@ -113,7 +113,7 @@ func main() {
 			ClaudeHome: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
 			CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
 			CursorHome: filepath.Join(home, ".cursor"),
-			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, dataHome)),
+			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, xdgData)),
 			SharedHome: filepath.Join(home, ".agents"),
 		}, CursorUserDirs: scan.CursorUserDirs(home), Catalog: cat}
 		fmt.Printf("http://%s\n", *addr)

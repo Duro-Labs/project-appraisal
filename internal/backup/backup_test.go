@@ -1,0 +1,218 @@
+package backup
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"appraisal/internal/catalog"
+	"appraisal/internal/envfs"
+	"appraisal/internal/store"
+)
+
+func newStore(t *testing.T) Store {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "appraisal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	c, err := catalog.Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Store{Root: filepath.Join(t.TempDir(), "backups"), Catalog: c}
+}
+
+func hashes(t *testing.T, paths ...string) []string {
+	var out []string
+	for _, p := range paths {
+		st, err := envfs.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, st.Hash)
+	}
+	return out
+}
+
+func TestRestorePutsFilesLinksFoldersAndAbsentPathsBack(t *testing.T) {
+	s := newStore(t)
+	home := t.TempDir()
+	file := filepath.Join(home, "file.sh")
+	folder := filepath.Join(home, "skill")
+	link := filepath.Join(home, "link")
+	absent := filepath.Join(home, "new")
+	os.WriteFile(file, []byte("one\n"), 0o755)
+	os.MkdirAll(filepath.Join(folder, "scripts"), 0o755)
+	os.WriteFile(filepath.Join(folder, "scripts", "a.sh"), []byte("a\n"), 0o700)
+	os.Symlink("../target", link)
+	before := hashes(t, file, folder, link, absent)
+
+	run, err := s.Begin("make_global", map[string]string{"why": "test"}, catalog.Snapshot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{file, folder, link, absent, file} {
+		if err := run.Keep(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(file, []byte("two\n"), 0o644)
+	os.RemoveAll(folder)
+	os.Remove(link)
+	os.Symlink("../other", link)
+	os.WriteFile(absent, []byte("created\n"), 0o644)
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(run.Dir)
+	if err != nil || info.Mode().Perm() != 0o700 || !strings.HasPrefix(run.Dir, filepath.Join(s.Root, "make_global")+string(filepath.Separator)) {
+		t.Fatalf("run dir %s: %v %v", run.Dir, info, err)
+	}
+	var manifest struct{ Paths []struct{ Path string } }
+	body, _ := os.ReadFile(filepath.Join(run.Dir, "manifest.json"))
+	if json.Unmarshal(body, &manifest) != nil || len(manifest.Paths) != 4 {
+		t.Fatalf("manifest %s (the second Keep of the same file must record nothing)", body)
+	}
+
+	restoreID, err := s.Restore(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hashes(t, file, folder, link, absent); strings.Join(got, "|") != strings.Join(before, "|") {
+		t.Fatalf("after restore %v, want %v", got, before)
+	}
+	runs, _ := s.List()
+	if len(runs) != 2 || runs[0].ID != restoreID || runs[0].Action != "restore" || runs[1].RestoredBy != restoreID {
+		t.Fatalf("runs %+v", runs)
+	}
+	if _, err := s.Restore(run.ID); err == nil {
+		t.Fatal("restored the same run twice")
+	}
+}
+
+func TestRestoreRefusesWhenAPathChangedAfterTheRun(t *testing.T) {
+	s := newStore(t)
+	file := filepath.Join(t.TempDir(), "SKILL.md")
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	run.Keep(file)
+	os.WriteFile(file, []byte("two\n"), 0o644)
+	run.Finish()
+	os.WriteFile(file, []byte("edited later\n"), 0o644)
+	plan, err := s.PlanRestore(run.ID)
+	if err != nil || len(plan.Conflicts) != 1 || plan.Conflicts[0] != file {
+		t.Fatalf("plan %+v, %v", plan, err)
+	}
+	if _, err := s.Restore(run.ID); err == nil || !strings.Contains(err.Error(), file) {
+		t.Fatalf("restore over a later edit: %v", err)
+	}
+	if body, _ := os.ReadFile(file); string(body) != "edited later\n" {
+		t.Fatalf("file changed: %q", body)
+	}
+}
+
+func TestAbortPutsKeptPathsBackImmediately(t *testing.T) {
+	s := newStore(t)
+	file := filepath.Join(t.TempDir(), "SKILL.md")
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	run.Keep(file)
+	os.WriteFile(file, []byte("half-written\n"), 0o644)
+	if err := run.Abort(); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(file); string(body) != "one\n" {
+		t.Fatalf("abort left %q", body)
+	}
+	info, _ := s.Get(run.ID)
+	if info.RestoredBy != "abort" {
+		t.Fatalf("run %+v", info)
+	}
+}
+
+func TestRestoreBringsBackTheCatalogRows(t *testing.T) {
+	s := newStore(t)
+	c := s.Catalog
+	src, _ := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
+	ref, _ := c.PutVersion(catalog.NewVersion{Key: "skill:release-notes", Kind: "skill", Name: "release-notes", Files: []catalog.File{{Path: "SKILL.md", Content: []byte("x")}}, Origin: catalog.Origin{SourceID: src, Path: "/x"}})
+	global, _ := c.GlobalWorkspace()
+	keys := []catalog.PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}
+	snap, _ := c.SnapshotPlacements(keys, nil)
+	run, _ := s.Begin("make_global", nil, snap)
+	id, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "active", VersionID: ref.VersionID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := c.Placement(ref.ItemID, global); err != nil || p.ID != id {
+		t.Fatalf("placement before restore: %+v, %v", p, err)
+	}
+	if _, err := s.Restore(run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Placement(ref.ItemID, global); err == nil {
+		t.Fatal("placement created by the restored run still exists")
+	}
+}
+
+func TestRestoreRefusesWhenTheCatalogRowsChangedAfterTheRun(t *testing.T) {
+	s := newStore(t)
+	c := s.Catalog
+	src, _ := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
+	ref, _ := c.PutVersion(catalog.NewVersion{Key: "skill:release-notes", Kind: "skill", Name: "release-notes", Files: []catalog.File{{Path: "SKILL.md", Content: []byte("x")}}, Origin: catalog.Origin{SourceID: src, Path: "/x"}})
+	global, _ := c.GlobalWorkspace()
+	snap, _ := c.SnapshotPlacements([]catalog.PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}, nil)
+	run, _ := s.Begin("make_global", nil, snap)
+	id, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "active", VersionID: ref.VersionID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ID: id, ItemID: ref.ItemID, WorkspaceID: global, State: "inactive", VersionID: ref.VersionID}}); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := s.PlanRestore(run.ID)
+	if err != nil || len(plan.Conflicts) != 1 || plan.Conflicts[0] != "catalog rows" {
+		t.Fatalf("plan %+v, %v", plan, err)
+	}
+	if _, err := s.Restore(run.ID); err == nil {
+		t.Fatal("restored over later catalog changes")
+	}
+	if p, _ := c.Placement(ref.ItemID, global); p.State != "inactive" {
+		t.Fatalf("placement changed by a refused restore: %+v", p)
+	}
+}
+
+func TestKeepStoresALinkWithItsRawTargetAndNeverFollowsIt(t *testing.T) {
+	s := newStore(t)
+	home := t.TempDir()
+	target := filepath.Join(home, "elsewhere")
+	os.MkdirAll(target, 0o755)
+	os.WriteFile(filepath.Join(target, "SKILL.md"), []byte("theirs\n"), 0o644)
+	link := filepath.Join(home, "skills")
+	os.Symlink("elsewhere", link)
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	if err := run.Keep(link); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(run.Dir, "files", "1")
+	info, err := os.Lstat(backup)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("backup %v, %v", info, err)
+	}
+	if got, _ := os.Readlink(backup); got != "elsewhere" {
+		t.Fatalf("backup target %q", got)
+	}
+	if body, _ := os.ReadFile(filepath.Join(target, "SKILL.md")); string(body) != "theirs\n" {
+		t.Fatalf("target touched: %q", body)
+	}
+}
