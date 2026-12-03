@@ -2,6 +2,7 @@ package environment
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"appraisal/internal/api"
@@ -48,6 +49,9 @@ func (e *Env) Restore(req api.ActionRequest) (api.ActionResult, error) {
 		res.Changes = append(res.Changes, api.Change{Op: "restore", Path: path.Path, Detail: path.After.Type + " → " + path.Before.Type})
 		res.Backups = append(res.Backups, path.Path)
 	}
+	if res.Refused = unrestorable(preview.Run); res.Refused != "" {
+		return res, nil
+	}
 	if len(preview.Conflicts) > 0 {
 		res.Refused = strings.Join(preview.Conflicts, ", ") + " changed after this backup"
 		return res, nil
@@ -66,6 +70,20 @@ func (e *Env) Restore(req api.ActionRequest) (api.ActionResult, error) {
 	}
 	res.BackupDir = info.Dir
 	return res, nil
+}
+
+func unrestorable(run backup.RunInfo) string {
+	switch {
+	case run.RestoredBy == "abort":
+		return fmt.Sprintf("run %s was aborted: its changes were already put back", run.ID)
+	case strings.HasPrefix(run.RestoredBy, "restoring:"):
+		return fmt.Sprintf("run %s is being restored, or a restore of it stopped part-way", run.ID)
+	case run.RestoredBy != "":
+		return fmt.Sprintf("run %s was already restored by %s", run.ID, run.RestoredBy)
+	case !run.Finished:
+		return fmt.Sprintf("run %s did not finish; its backups are in %s", run.ID, run.Dir)
+	}
+	return ""
 }
 
 func (e *Env) BackupRuns() ([]api.BackupRun, error) {

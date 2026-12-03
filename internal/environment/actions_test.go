@@ -161,3 +161,69 @@ func TestWorkspaceItemsDropsDeletedScanFinding(t *testing.T) {
 		t.Fatal("deleted scan finding still shown")
 	}
 }
+
+func TestRestoreRefusesRunsThatCannotBeRestored(t *testing.T) {
+	cases := []struct {
+		name, want string
+		setup      func(f *fixture, item int64) string
+	}{
+		{"aborted", "was aborted", func(f *fixture, item int64) string {
+			f.env.opHook = func(i int, o op) error {
+				if i == 2 {
+					return errors.New("disk full")
+				}
+				return nil
+			}
+			if _, err := f.env.Do(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item}); err == nil {
+				t.Fatal("hook error swallowed")
+			}
+			f.env.opHook = nil
+			runs, _ := f.env.Backups.List()
+			return runs[0].ID
+		}},
+		{"unfinished", "did not finish", func(f *fixture, item int64) string {
+			run, err := f.env.Backups.Begin(api.ActionMakeGlobal, api.ActionRequest{}, catalog.Snapshot{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := run.Keep(filepath.Join(f.homes.Claude, "skills", "release-notes")); err != nil {
+				t.Fatal(err)
+			}
+			return run.ID
+		}},
+		{"already restored", "already restored by", func(f *fixture, item int64) string {
+			res := f.ok(f.env.Do(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item}))
+			f.ok(f.env.Do(api.ActionRequest{Action: api.ActionRestoreBackup, Run: res.Run}))
+			return res.Run
+		}},
+		{"stuck restore claim", "being restored", func(f *fixture, item int64) string {
+			res := f.ok(f.env.Do(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item}))
+			if _, err := f.c.DB().Exec(`UPDATE catalog_backup_runs SET restored_by='restoring:x' WHERE run=?`, res.Run); err != nil {
+				t.Fatal(err)
+			}
+			return res.Run
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			ref := f.skill("release-notes", releaseNotesFiles()...)
+			run := tc.setup(f, ref.ItemID)
+			before := tree(t, f.home)
+			runsBefore, _ := f.env.Backups.List()
+			for _, dry := range []bool{true, false} {
+				res, err := f.env.Do(api.ActionRequest{Action: api.ActionRestoreBackup, Run: run, DryRun: dry})
+				if err != nil {
+					t.Fatalf("DryRun=%v: %v", dry, err)
+				}
+				if !strings.Contains(res.Refused, tc.want) || res.Run != "" {
+					t.Fatalf("DryRun=%v: %+v", dry, res)
+				}
+			}
+			sameTree(t, "after refused restore", before, tree(t, f.home))
+			if runs, _ := f.env.Backups.List(); len(runs) != len(runsBefore) {
+				t.Fatalf("refused restore made a run: %d → %d", len(runsBefore), len(runs))
+			}
+		})
+	}
+}

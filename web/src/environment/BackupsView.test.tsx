@@ -18,3 +18,16 @@ test('lists runs and restores one that was not restored yet', async () => {
   await userEvent.click(within(within(table).getByRole('row', { name: /Take over skills/ })).getByRole('button', { name: 'Restore' }));
   expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'restore_backup', Run: 'r2', DryRun: true }));
 });
+
+test('disables Restore for unfinished and aborted runs', async () => {
+  const runs = [
+    { Run: 'r5', Action: 'take_over', Dir: '/b/take_over/r5', RestoredBy: '', CreatedAt: '2026-12-03T11:00:00Z', Finished: false, Paths: [] },
+    { Run: 'r4', Action: 'make_global', Dir: '/b/make_global/r4', RestoredBy: 'abort', CreatedAt: '2026-12-03T10:00:00Z', Finished: false, Paths: [] },
+  ];
+  render(<ApiContext.Provider value={{ ...stubApi, backups: vi.fn().mockResolvedValue(runs) }}><BackupsView /></ApiContext.Provider>);
+  const table = await screen.findByRole('table', { name: 'Backups' });
+  const unfinished = within(table).getByRole('row', { name: /unfinished/ });
+  expect(within(unfinished).getByRole('button', { name: 'Restore' })).toBeDisabled();
+  const aborted = within(table).getByRole('row', { name: /aborted/ });
+  expect(within(aborted).getByRole('button', { name: 'Restore' })).toBeDisabled();
+});

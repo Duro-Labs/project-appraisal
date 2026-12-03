@@ -27,6 +27,6 @@ export function BackupsView() {
     {runs === null ? !error && <p className="muted">Loading backups…</p> : runs.length === 0 ? <p className="muted">No backups yet.</p> :
       <table aria-label="Backups"><thead><tr><th>Action</th><th>Created</th><th>Paths</th><th>State</th><th></th></tr></thead>
         <tbody>{runs.map(run => <tr key={run.Run}><td>{actionLabels[run.Action] ?? run.Action}</td><td title={run.Run}>{run.CreatedAt.replace('T', ' ').slice(0, 19)}</td><td>{run.Paths.length}</td><td>{runState(run)}</td>
-          <td><button disabled={Boolean(run.RestoredBy)} onClick={() => setPending(request('restore_backup', { Run: run.Run }))}>Restore</button></td></tr>)}</tbody></table>}
+          <td><button disabled={!run.Finished || Boolean(run.RestoredBy)} onClick={() => setPending(request('restore_backup', { Run: run.Run }))}>Restore</button></td></tr>)}</tbody></table>}
   </section>;
 }
