@@ -335,24 +335,85 @@ func TestSecondRestoreIsRefusedWhileTheFirstHoldsTheClaim(t *testing.T) {
 	run.Keep(file)
 	os.WriteFile(file, []byte("two\n"), 0o644)
 	run.Finish()
-	var second error = errors.New("second restore did not run")
+	var innerID string
+	var innerErr error
 	s.beforeWrites = func() {
 		inner := s
 		inner.beforeWrites = nil
-		_, second = inner.Restore(run.ID)
+		innerID, innerErr = inner.Restore(run.ID)
 	}
-	restoreID, err := s.Restore(run.ID)
-	if err != nil {
-		t.Fatal(err)
+	_, err := s.Restore(run.ID)
+	if innerErr != nil {
+		t.Fatal(innerErr)
 	}
-	if second == nil {
-		t.Fatal("a second restore ran while the first held the claim")
+	if err == nil || !strings.Contains(err.Error(), "being restored or was already restored") {
+		t.Fatalf("second restore past the plan: %v", err)
 	}
-	if info, _ := s.Get(run.ID); info.RestoredBy != restoreID {
-		t.Fatalf("run %+v, want restored by %s", info, restoreID)
+	if info, _ := s.Get(run.ID); info.RestoredBy != innerID {
+		t.Fatalf("run %+v, want restored by %s", info, innerID)
 	}
 	if body, _ := os.ReadFile(file); string(body) != "one\n" {
 		t.Fatalf("file %q", body)
+	}
+}
+
+func TestRestoreAfterTheActionRemovedTheKeptPathsFolder(t *testing.T) {
+	s := newStore(t)
+	dir := filepath.Join(t.TempDir(), "skills", "release-notes")
+	file := filepath.Join(dir, "SKILL.md")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("remove", nil, catalog.Snapshot{})
+	if err := run.Keep(file); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(dir)
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Restore(run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(file); string(body) != "one\n" {
+		t.Fatalf("file %q", body)
+	}
+}
+
+func TestAbortAfterTheActionRemovedTheKeptPathsFolder(t *testing.T) {
+	s := newStore(t)
+	dir := filepath.Join(t.TempDir(), "skills", "release-notes")
+	file := filepath.Join(dir, "SKILL.md")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("remove", nil, catalog.Snapshot{})
+	if err := run.Keep(file); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(dir)
+	if err := run.Abort(); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(file); string(body) != "one\n" {
+		t.Fatalf("file %q", body)
+	}
+}
+
+func TestARefusalBeforeAnyWriteMarksTheNewRunAbortedWithoutPuttingBack(t *testing.T) {
+	s := newStore(t)
+	file := filepath.Join(t.TempDir(), "SKILL.md")
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	run.Keep(file)
+	os.WriteFile(file, []byte("two\n"), 0o644)
+	run.Finish()
+	s.beforeWrites = func() { os.WriteFile(file, []byte("edited meanwhile\n"), 0o644) }
+	s.afterPutBack = func(path string) { t.Errorf("put back %s after a refusal before any write", path) }
+	if _, err := s.Restore(run.ID); err == nil {
+		t.Fatal("restore over an edit after the plan")
+	}
+	runs, _ := s.List()
+	if len(runs) != 2 || runs[0].Action != "restore" || runs[0].RestoredBy != "abort" {
+		t.Fatalf("runs %+v", runs)
 	}
 }
 

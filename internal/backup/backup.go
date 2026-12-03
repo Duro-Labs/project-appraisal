@@ -26,6 +26,7 @@ type Store struct {
 	Now     func() time.Time
 
 	beforeWrites func()
+	afterPutBack func(path string)
 }
 
 type Run struct {
@@ -230,6 +231,9 @@ func (r *Run) Abort() error {
 		if err := putBack(k.path, k.before.Type, k.backup, k.anchor); err != nil {
 			errs = append(errs, err)
 		}
+		if r.store.afterPutBack != nil {
+			r.store.afterPutBack(k.path)
+		}
 	}
 	if err := r.store.Catalog.RestoreSnapshot(r.before); err != nil {
 		errs = append(errs, err)
@@ -237,25 +241,30 @@ func (r *Run) Abort() error {
 	if len(errs) > 0 {
 		return fmt.Errorf("abort %s: %w", r.ID, errors.Join(errs...))
 	}
-	_, err := r.store.db().Exec(`UPDATE catalog_backup_runs SET restored_by='abort' WHERE run=?`, r.ID)
-	return err
+	return r.markAborted()
 }
 
-func anchorOf(path string) (anchor, error) {
-	dir := filepath.Dir(path)
+func nearestExisting(dir string) (string, error) {
 	for {
 		_, err := os.Lstat(dir)
 		if err == nil {
-			break
+			return dir, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return anchor{}, err
+			return "", err
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			break
+			return dir, nil
 		}
 		dir = parent
+	}
+}
+
+func anchorOf(path string) (anchor, error) {
+	dir, err := nearestExisting(filepath.Dir(path))
+	if err != nil {
+		return anchor{}, err
 	}
 	real, err := filepath.EvalSymlinks(dir)
 	return anchor{dir: dir, real: real}, err
@@ -266,14 +275,26 @@ func linkedErr(path, target string) error {
 }
 
 func checkAnchor(path string, a anchor) error {
-	real, err := filepath.EvalSymlinks(a.dir)
+	e, err := nearestExisting(a.dir)
+	if err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(e)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if real != a.real {
-		return linkedErr(path, real)
+	rel, err := filepath.Rel(e, a.dir)
+	if err != nil {
+		return err
 	}
-	for d := filepath.Dir(path); d != a.dir && strings.HasPrefix(d, a.dir); d = filepath.Dir(d) {
+	if resolved := filepath.Join(real, rel); resolved != a.real {
+		return linkedErr(path, resolved)
+	}
+	prefix := e
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
+	for d := filepath.Dir(path); strings.HasPrefix(d, prefix); d = filepath.Dir(d) {
 		info, err := os.Lstat(d)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -442,6 +463,9 @@ func (s Store) Restore(id string) (string, error) {
 	case len(plan.Conflicts) > 0:
 		return "", fmt.Errorf("run %s: changed since the run: %s", id, strings.Join(plan.Conflicts, ", "))
 	}
+	if s.beforeWrites != nil {
+		s.beforeWrites()
+	}
 	token, err := newID(s.now())
 	if err != nil {
 		return "", err
@@ -465,9 +489,6 @@ func (s Store) Restore(id string) (string, error) {
 }
 
 func (s Store) restoreClaimed(id, claim string) (string, error) {
-	if s.beforeWrites != nil {
-		s.beforeWrites()
-	}
 	old, row, err := s.get(id)
 	if err != nil {
 		return "", err
@@ -492,7 +513,10 @@ func (s Store) restoreClaimed(id, claim string) (string, error) {
 		return "", err
 	}
 	run.restores, run.claim = id, claim
-	if err := s.applyRestore(run, old, before); err != nil {
+	if err := s.prepareRestore(run, old); err != nil {
+		return "", errors.Join(err, run.markAborted())
+	}
+	if err := s.writeRestore(run, old, before); err != nil {
 		if aerr := run.Abort(); aerr != nil {
 			return "", errors.Join(err, aerr)
 		}
@@ -501,7 +525,12 @@ func (s Store) restoreClaimed(id, claim string) (string, error) {
 	return run.ID, nil
 }
 
-func (s Store) applyRestore(run *Run, old RunInfo, before catalog.Snapshot) error {
+func (r *Run) markAborted() error {
+	_, err := r.store.db().Exec(`UPDATE catalog_backup_runs SET restored_by='abort' WHERE run=?`, r.ID)
+	return err
+}
+
+func (s Store) prepareRestore(run *Run, old RunInfo) error {
 	for _, p := range old.Paths {
 		if err := run.Keep(p.Path); err != nil {
 			return err
@@ -516,6 +545,10 @@ func (s Store) applyRestore(run *Run, old RunInfo, before catalog.Snapshot) erro
 			return err
 		}
 	}
+	return nil
+}
+
+func (s Store) writeRestore(run *Run, old RunInfo, before catalog.Snapshot) error {
 	for i := len(old.Paths) - 1; i >= 0; i-- {
 		p := old.Paths[i]
 		if err := putBack(p.Path, p.Before.Type, p.BackupPath, p.anchor); err != nil {
