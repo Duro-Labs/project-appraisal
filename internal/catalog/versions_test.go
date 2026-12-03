@@ -43,7 +43,81 @@ func TestPutVersionDeduplicatesContentAndKeepsOrigins(t *testing.T) {
 	}
 	executable := []File{{Path: "SKILL.md", Mode: 0o755, Content: []byte("brainstorm")}, {Path: "refs/a.md", Mode: 0o644, Content: []byte("a")}}
 	if mode, _ := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "brainstorming", Files: executable, Origin: Origin{SourceID: mine, Path: "/x"}}); !mode.NewVersion {
-		t.Fatal("a mode change is a new version")
+		t.Fatal("a change of executable bit is a new version")
+	}
+}
+
+func TestPutVersionIgnoresNonExecutableModeBits(t *testing.T) {
+	c := open(t)
+	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
+	key := ItemKey("skill", "x", Scope{Global: true})
+	put := func(mode uint32, path string) Ref {
+		ref, err := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "x", Files: []File{{Path: "SKILL.md", Mode: mode, Content: []byte("x")}}, Origin: Origin{SourceID: src, Path: path}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	plain := put(0o644, "/a")
+	if groupWritable := put(0o664, "/b"); groupWritable.NewVersion || groupWritable.VersionID != plain.VersionID {
+		t.Fatalf("0o664 vs 0o644 must be one version: %+v", groupWritable)
+	}
+	var stored uint32
+	c.db.QueryRow(`SELECT mode FROM catalog_version_files WHERE version_id=?`, plain.VersionID).Scan(&stored)
+	if stored != 0o644 {
+		t.Fatalf("stored mode = %o, want the raw 644", stored)
+	}
+	if exec := put(0o755, "/c"); !exec.NewVersion {
+		t.Fatal("0o755 vs 0o644 must be two versions")
+	}
+}
+
+func TestPutVersionStoresRedactionsAsPartOfTheVersion(t *testing.T) {
+	c := open(t)
+	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
+	key := ItemKey("rule", "AGENTS.md", Scope{Global: true})
+	put := func(redacted []string, path string) Ref {
+		ref, err := c.PutVersion(NewVersion{Key: key, Kind: "rule", Name: "AGENTS.md", Files: []File{{Path: "AGENTS.md", Mode: 0o644, Content: []byte("[REDACTED]"), Redacted: redacted}}, Origin: Origin{SourceID: src, Path: path}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	clean := put(nil, "/a")
+	redacted := put([]string{"github-token", "aws-key"}, "/b")
+	if !redacted.NewVersion {
+		t.Fatal("redacted content must be its own version")
+	}
+	if again := put([]string{"aws-key", "github-token"}, "/c"); again.NewVersion || again.VersionID != redacted.VersionID {
+		t.Fatalf("rule order must not change the version: %+v", again)
+	}
+	var got string
+	c.db.QueryRow(`SELECT redacted FROM catalog_version_files WHERE version_id=?`, redacted.VersionID).Scan(&got)
+	if got != `["aws-key","github-token"]` {
+		t.Fatalf("redacted = %s", got)
+	}
+	c.db.QueryRow(`SELECT redacted FROM catalog_version_files WHERE version_id=?`, clean.VersionID).Scan(&got)
+	if got != `[]` {
+		t.Fatalf("clean redacted = %s", got)
+	}
+}
+
+func TestPutVersionRejectsBadInput(t *testing.T) {
+	c := open(t)
+	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
+	file := File{Path: "SKILL.md", Mode: 0o644, Content: []byte("x")}
+	for _, tc := range []struct {
+		name, want string
+		v          NewVersion
+	}{
+		{"no files", "files", NewVersion{Key: "skill:x", Origin: Origin{SourceID: src}}},
+		{"no source", "source", NewVersion{Key: "skill:x", Files: []File{file}}},
+		{"duplicate path", "duplicate", NewVersion{Key: "skill:x", Files: []File{file, file}, Origin: Origin{SourceID: src}}},
+		{"unknown source", "FOREIGN KEY", NewVersion{Key: "skill:x", Files: []File{file}, Origin: Origin{SourceID: src + 99}}},
+	} {
+		if _, err := c.PutVersion(tc.v); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want it to mention %q", tc.name, err, tc.want)
+		}
 	}
 }
 

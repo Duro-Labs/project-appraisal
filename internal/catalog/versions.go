@@ -14,10 +14,11 @@ import (
 )
 
 type File struct {
-	Path    string
-	Mode    uint32
-	Content []byte
-	Link    string
+	Path     string
+	Mode     uint32
+	Content  []byte
+	Link     string
+	Redacted []string
 }
 
 type Origin struct {
@@ -72,8 +73,8 @@ func toolless(rel string) string {
 }
 
 func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
-	if v.Key == "" {
-		return Ref{}, errors.New("put version: empty item key")
+	if err := v.check(); err != nil {
+		return Ref{}, err
 	}
 	tx, err := c.db.Begin()
 	if err != nil {
@@ -88,12 +89,19 @@ func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	var manifest strings.Builder
 	shas := make([]string, len(files))
+	redacted := make([]string, len(files))
 	for i, f := range files {
 		shas[i] = sha(f.Content)
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO catalog_blobs(sha, size, content) VALUES(?,?,?)`, shas[i], len(f.Content), f.Content); err != nil {
 			return Ref{}, err
 		}
-		fmt.Fprintf(&manifest, "%s\x00%o\x00%s\x00%s\n", f.Path, f.Mode, shas[i], f.Link)
+		rules := slices.Sorted(slices.Values(f.Redacted))
+		if rules == nil {
+			rules = []string{}
+		}
+		asJSON, _ := json.Marshal(rules)
+		redacted[i] = string(asJSON)
+		fmt.Fprintf(&manifest, "%s\x00%s\x00%s\x00%s\x00%s\x00", f.Path, modeClass(f.Mode), shas[i], f.Link, strings.Join(rules, ","))
 	}
 	digest := sha([]byte(manifest.String()))
 	err = tx.QueryRow(`SELECT id FROM catalog_versions WHERE item_id=? AND digest=?`, ref.ItemID, digest).Scan(&ref.VersionID)
@@ -107,7 +115,8 @@ func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
 		}
 		ref.NewVersion = true
 		for i, f := range files {
-			if _, err := tx.Exec(`INSERT INTO catalog_version_files(version_id, path, mode, blob_sha, link) VALUES(?,?,?,?,?)`, ref.VersionID, f.Path, f.Mode, shas[i], f.Link); err != nil {
+			if _, err := tx.Exec(`INSERT INTO catalog_version_files(version_id, path, mode, blob_sha, link, redacted) VALUES(?,?,?,?,?,?)`,
+				ref.VersionID, f.Path, f.Mode, shas[i], f.Link, redacted[i]); err != nil {
 				return Ref{}, err
 			}
 		}
@@ -120,6 +129,32 @@ func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
 		return Ref{}, err
 	}
 	return ref, tx.Commit()
+}
+
+func (v NewVersion) check() error {
+	switch {
+	case v.Key == "":
+		return errors.New("put version: empty item key")
+	case len(v.Files) == 0:
+		return fmt.Errorf("put version %s: no files", v.Key)
+	case v.Origin.SourceID <= 0:
+		return fmt.Errorf("put version %s: source id %d", v.Key, v.Origin.SourceID)
+	}
+	seen := make(map[string]bool, len(v.Files))
+	for _, f := range v.Files {
+		if seen[f.Path] {
+			return fmt.Errorf("put version %s: duplicate file path %q", v.Key, f.Path)
+		}
+		seen[f.Path] = true
+	}
+	return nil
+}
+
+func modeClass(mode uint32) string {
+	if mode&0o111 != 0 {
+		return "755"
+	}
+	return "644"
 }
 
 func upsertItem(tx *sql.Tx, v NewVersion) (int64, bool, error) {

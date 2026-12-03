@@ -119,3 +119,10 @@ func TestSaveDerivedRejectsUnknownSessionAndRollsBack(t *testing.T) {
 		t.Fatalf("partial write survived rollback: %v", d["y"])
 	}
 }
+
+func TestOpenEnforcesForeignKeys(t *testing.T) {
+	var on int
+	if err := open(t).DB().QueryRow(`PRAGMA foreign_keys`).Scan(&on); err != nil || on != 1 {
+		t.Fatalf("foreign_keys = %d, %v", on, err)
+	}
+}
