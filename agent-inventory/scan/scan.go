@@ -307,6 +307,12 @@ func List(cfg Config) ([]Item, error) {
 			}
 		}
 	}
+	for script, tools := range runBy {
+		if _, listed := items[script]; listed || !hookFile(filepath.Base(script)) {
+			continue
+		}
+		add(script, "hook", tools[0], scopeGlobal, true, false)
+	}
 	for canonical, item := range items {
 		if item.Kind != "hook" || !item.Global || !hookFile(item.Name) {
 			continue
