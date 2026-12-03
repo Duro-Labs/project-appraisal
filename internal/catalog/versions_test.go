@@ -1,6 +1,9 @@
 package catalog
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestPutVersionDeduplicatesContentAndKeepsOrigins(t *testing.T) {
 	c := open(t)
@@ -8,7 +11,7 @@ func TestPutVersionDeduplicatesContentAndKeepsOrigins(t *testing.T) {
 	teammate, _ := c.AddSource(Source{Kind: "import", Label: "teammate"})
 	plugin := []File{{Path: "SKILL.md", Mode: 0o644, Content: []byte("brainstorm")}, {Path: "refs/a.md", Mode: 0o644, Content: []byte("a")}}
 	forked := []File{{Path: "SKILL.md", Mode: 0o644, Content: []byte("brainstorm, em português")}, {Path: "refs/a.md", Mode: 0o644, Content: []byte("a")}}
-	key := ItemKey("skill", "brainstorming", "", "")
+	key := ItemKey("skill", "brainstorming", Scope{Global: true})
 	first, err := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "brainstorming", Tools: []string{"Claude"}, Files: plugin,
 		Origin: Origin{SourceID: mine, Path: "~/.claude/plugins/x/brainstorming/SKILL.md"}})
 	if err != nil || !first.NewItem || !first.NewVersion {
@@ -47,7 +50,7 @@ func TestPutVersionDeduplicatesContentAndKeepsOrigins(t *testing.T) {
 func TestPutVersionTreatsALinkAsADifferentVersion(t *testing.T) {
 	c := open(t)
 	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
-	key := ItemKey("skill", "api", "", "")
+	key := ItemKey("skill", "api", Scope{Global: true})
 	target := "../../../.cursor/rules/api-documentation.mdc"
 	regular := []File{{Path: "rule.mdc", Mode: 0o644, Content: []byte("docs")}}
 	linked := []File{{Path: "rule.mdc", Mode: 0o644, Content: []byte("docs"), Link: target}}
@@ -75,18 +78,66 @@ func TestPutVersionTreatsALinkAsADifferentVersion(t *testing.T) {
 }
 
 func TestItemKeyPrefersRepoIdentity(t *testing.T) {
-	if got := ItemKey("skill", "payments", "github.com/example-org/team-os", ".claude/skills/payments/SKILL.md"); got != "repo:github.com/example-org/team-os:.claude/skills/payments/SKILL.md" {
+	remote := "github.com/example-org/team-os"
+	if got := ItemKey("skill", "payments", Scope{Remote: remote, WorkspaceKey: remote, RelPath: ".claude/skills/payments/SKILL.md"}); got != "repo:"+remote+":skills/payments/SKILL.md" {
 		t.Fatal(got)
 	}
-	if got := ItemKey("rule", "ts.mdc", "", ""); got != "rule:ts.mdc" {
+	if got := ItemKey("rule", "ts.mdc", Scope{Global: true}); got != "rule:ts.mdc" {
 		t.Fatal(got)
+	}
+}
+
+func TestItemKeyKeepsGlobalItemsByNameInsideARepo(t *testing.T) {
+	got := ItemKey("skill", "review", Scope{Global: true, Remote: "github.com/me/codex-skills", WorkspaceKey: "github.com/me/codex-skills", RelPath: "review/SKILL.md"})
+	if got != "skill:review" {
+		t.Fatal(got)
+	}
+}
+
+func TestItemKeySeparatesRemotelessProjectFromGlobal(t *testing.T) {
+	project := ItemKey("rule", "AGENTS.md", Scope{WorkspaceKey: WorkspaceKey("/w/notes", ""), RelPath: "AGENTS.md"})
+	if project != "path:/w/notes:AGENTS.md" || project == ItemKey("rule", "AGENTS.md", Scope{Global: true}) {
+		t.Fatal(project)
+	}
+}
+
+func TestItemKeyIgnoresTheToolFolder(t *testing.T) {
+	remote := "github.com/a/b"
+	claude := ItemKey("skill", "x", Scope{Remote: remote, WorkspaceKey: remote, RelPath: ".claude/skills/x/SKILL.md"})
+	cursor := ItemKey("skill", "x", Scope{Remote: remote, WorkspaceKey: remote, RelPath: ".cursor/skills/x/SKILL.md"})
+	if claude != cursor || claude != "repo:"+remote+":skills/x/SKILL.md" {
+		t.Fatalf("%s != %s", claude, cursor)
+	}
+}
+
+func TestItemKeySeparatesNestedCursorRules(t *testing.T) {
+	a := ItemKey("rule", "RULE.md", Scope{WorkspaceKey: WorkspaceKey("/w/one", ""), RelPath: ".cursor/rules/a/RULE.md"})
+	b := ItemKey("rule", "RULE.md", Scope{WorkspaceKey: WorkspaceKey("/w/two", ""), RelPath: ".cursor/rules/b/RULE.md"})
+	sameProject := ItemKey("rule", "RULE.md", Scope{WorkspaceKey: WorkspaceKey("/w/one", ""), RelPath: ".cursor/rules/b/RULE.md"})
+	if a == b || a == sameProject || a != "path:/w/one:rules/a/RULE.md" {
+		t.Fatalf("a=%s b=%s same=%s", a, b, sameProject)
+	}
+}
+
+func TestItemKeyIsEmptyForAProjectWithoutWorkspace(t *testing.T) {
+	if got := ItemKey("rule", "AGENTS.md", Scope{RelPath: "AGENTS.md"}); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestPutVersionRejectsEmptyKey(t *testing.T) {
+	c := open(t)
+	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
+	_, err := c.PutVersion(NewVersion{Kind: "rule", Name: "AGENTS.md", Files: []File{{Path: "AGENTS.md", Mode: 0o644, Content: []byte("x")}}, Origin: Origin{SourceID: src, Path: "/a"}})
+	if err == nil || !strings.Contains(err.Error(), "key") {
+		t.Fatalf("err = %v, want an empty-key error", err)
 	}
 }
 
 func TestPutVersionFailsOnCorruptStoredTools(t *testing.T) {
 	c := open(t)
 	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
-	key := ItemKey("skill", "x", "", "")
+	key := ItemKey("skill", "x", Scope{Global: true})
 	files := []File{{Path: "SKILL.md", Mode: 0o644, Content: []byte("x")}}
 	if _, err := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "x", Tools: []string{"Claude"}, Files: files, Origin: Origin{SourceID: src, Path: "/a"}}); err != nil {
 		t.Fatal(err)

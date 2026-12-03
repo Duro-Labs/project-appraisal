@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -42,14 +43,38 @@ type VersionInfo struct {
 	Origins int
 }
 
-func ItemKey(kind, name, remote, repoPath string) string {
-	if remote != "" && repoPath != "" {
-		return "repo:" + remote + ":" + repoPath
+type Scope struct {
+	Global       bool
+	Remote       string // repo remote of the project, "" when none
+	WorkspaceKey string // WorkspaceKey(path, remote) of the project
+	RelPath      string // slash path of the file relative to the repo / workspace root
+}
+
+var toolFolders = []string{".claude", ".codex", ".cursor", ".agents"}
+
+func ItemKey(kind, name string, s Scope) string {
+	switch {
+	case s.Global:
+		return kind + ":" + name
+	case s.Remote != "":
+		return "repo:" + s.Remote + ":" + toolless(s.RelPath)
+	case s.WorkspaceKey != "":
+		return s.WorkspaceKey + ":" + toolless(s.RelPath)
 	}
-	return kind + ":" + name
+	return ""
+}
+
+func toolless(rel string) string {
+	if first, rest, ok := strings.Cut(rel, "/"); ok && slices.Contains(toolFolders, first) {
+		return rest
+	}
+	return rel
 }
 
 func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
+	if v.Key == "" {
+		return Ref{}, errors.New("put version: empty item key")
+	}
 	tx, err := c.db.Begin()
 	if err != nil {
 		return Ref{}, err
