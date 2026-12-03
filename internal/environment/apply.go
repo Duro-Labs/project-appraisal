@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"appraisal/internal/api"
 	"appraisal/internal/envfs"
@@ -84,6 +85,23 @@ func execute(o op) (string, error) {
 		return "", envfs.SetBlock(o.Path, o.Lines)
 	case "save_version":
 		return "", nil
+	case "copy_in":
+		parent := filepath.Dir(o.Path)
+		copy, err := os.MkdirTemp(parent, "."+filepath.Base(o.Path)+".appraisal-copy-")
+		if err != nil {
+			return "", err
+		}
+		if err := os.Remove(copy); err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(copy)
+		if err := envfs.CopyTree(o.Link, copy); err != nil {
+			return "", err
+		}
+		if err := os.Remove(o.Path); err != nil {
+			return "", err
+		}
+		return "", os.Rename(copy, o.Path)
 	}
 	return "", fmt.Errorf("unknown op %q", o.Kind)
 }

@@ -60,3 +60,20 @@ func (c *Catalog) ReplaceHookBindings(sourceID int64, bindings []HookBinding) er
 func nullID(id int64) sql.NullInt64 {
 	return sql.NullInt64{Int64: id, Valid: id > 0}
 }
+
+func (c *Catalog) FindingPaths(sourceID int64) (map[string]bool, error) {
+	rows, err := c.db.Query(`SELECT DISTINCT path FROM catalog_findings WHERE source_id=?`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		out[path] = true
+	}
+	return out, rows.Err()
+}
