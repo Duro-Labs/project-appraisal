@@ -36,6 +36,7 @@ func (c *Catalog) Workspaces() ([]api.Workspace, error) {
 		workspace.Global = workspace.Key == "global"
 		workspace.Paths = []string{}
 		workspace.Counts = map[string]int{}
+		workspace.TakenOver = map[string]time.Time{}
 		out = append(out, workspace)
 	}
 	if err := rows.Err(); err != nil {
@@ -237,7 +238,7 @@ func (c *Catalog) Sources() ([]api.Source, error) {
 }
 
 func (c *Catalog) Item(id int64) (api.ItemDetail, error) {
-	detail := api.ItemDetail{Versions: []api.Version{}, FoundIn: []api.FoundIn{}, Bindings: []api.HookBinding{}}
+	detail := api.ItemDetail{Versions: []api.Version{}, FoundIn: []api.FoundIn{}, Bindings: []api.HookBinding{}, Placements: []api.Placement{}}
 	var toolsJSON string
 	err := c.db.QueryRow(`SELECT id, key, kind, name, description, tools FROM catalog_items WHERE id=?`, id).Scan(&detail.Item.ID, &detail.Item.Key, &detail.Item.Kind, &detail.Item.Name, &detail.Item.Description, &toolsJSON)
 	if errors.Is(err, sql.ErrNoRows) {

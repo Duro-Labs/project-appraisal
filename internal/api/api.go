@@ -48,6 +48,7 @@ type Workspace struct {
 	Global            bool
 	Paths             []string
 	Counts            map[string]int
+	TakenOver         map[string]time.Time
 }
 
 type WorkspaceItem struct {
@@ -56,6 +57,7 @@ type WorkspaceItem struct {
 	Tools                   []string
 	State, Reason, Builtin  string
 	Paths                   []string
+	PlacementID, VersionID  int64
 }
 
 type CatalogItem struct {
@@ -106,10 +108,11 @@ type FoundIn struct {
 type HookBinding struct{ Tool, Workspace, Config, Event, Matcher, Entry, SourceLabel string }
 
 type ItemDetail struct {
-	Item     CatalogItem
-	Versions []Version
-	FoundIn  []FoundIn
-	Bindings []HookBinding
+	Item       CatalogItem
+	Versions   []Version
+	FoundIn    []FoundIn
+	Bindings   []HookBinding
+	Placements []Placement
 }
 
 type DiffRow struct {
@@ -127,4 +130,50 @@ type FileDiff struct {
 type Diff struct {
 	A, B  int64
 	Files []FileDiff
+}
+
+const (
+	ActionMakeGlobal    = "make_global"
+	ActionAddToProject  = "add_to_project"
+	ActionDeactivate    = "deactivate"
+	ActionChooseVersion = "choose_version"
+	ActionAdoptDrift    = "adopt_drift"
+	ActionRevertDrift   = "revert_drift"
+	ActionTakeOver      = "take_over"
+	ActionRestoreBackup = "restore_backup"
+)
+
+type ActionRequest struct {
+	Action                         string
+	DryRun                         bool
+	ItemID, WorkspaceID, VersionID int64
+	Tools                          []string
+	Path, Kind, Run                string
+}
+
+type Change struct{ Op, Path, Detail string }
+
+type ActionResult struct {
+	Action, Refused, Run, BackupDir string
+	DryRun                          bool
+	Changes                         []Change
+	Warnings, Backups, Commands     []string
+}
+
+type DriftFile struct{ Path, Status string }
+
+type Placement struct {
+	ID, WorkspaceID, VersionID int64
+	Workspace, State           string
+	Tools, Locations, Paths    []string
+	Drift                      []DriftFile
+}
+
+type BackupPath struct{ Path, Before, After string }
+
+type BackupRun struct {
+	Run, Action, Dir, RestoredBy string
+	CreatedAt                    time.Time
+	Finished                     bool
+	Paths                        []BackupPath
 }

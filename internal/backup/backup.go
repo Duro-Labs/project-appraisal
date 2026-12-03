@@ -103,6 +103,14 @@ func newID(now time.Time) (string, error) {
 	return now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b[:]), nil
 }
 
+func (s Store) PlanDir(action string) (string, error) {
+	id, err := newID(s.now())
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(s.Root, action, id), nil
+}
+
 func (s Store) Begin(action string, request any, before catalog.Snapshot) (*Run, error) {
 	if action == "" || strings.ContainsAny(action, `/\`) || strings.HasPrefix(action, ".") {
 		return nil, fmt.Errorf("backup action %q", action)
