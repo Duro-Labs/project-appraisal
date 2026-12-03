@@ -66,6 +66,8 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+func (s *Store) DB() *sql.DB { return s.db }
+
 func (s *Store) FileUnchanged(path string, size, mtime int64, pv int) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM files WHERE path=? AND size=? AND mtime=? AND parser_version=?`,
