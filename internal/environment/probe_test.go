@@ -169,3 +169,29 @@ func TestProbeRestoreFailureNamesRunAndCanaries(t *testing.T) {
 		t.Fatalf("error does not name the run and canaries: %v", err)
 	}
 }
+
+func TestProbeLeavesALinkedCanaryFolderAlone(t *testing.T) {
+	f := newFixture(t)
+	outside, precious := outsideWithPrecious(t, "SKILL.md")
+	canary := filepath.Join(f.homes.Claude, "skills", ProbePrefix+"claude")
+	if err := os.Symlink(outside, canary); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ProbeConfig{Candidates: DefaultCandidates(), Runners: DefaultRunners[:1], Workspace: t.TempDir(),
+		Exec: func(string, []string) ([]byte, error) { return []byte("appraisal-probe-codex\n"), nil }}
+	res, state, err := f.env.ProbeStart(cfg, api.ActionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(precious); err != nil {
+		t.Fatalf("probe deleted through the link: %v", err)
+	}
+	if !strings.Contains(strings.Join(res.Warnings, "\n"), canary+" linked to") {
+		t.Fatalf("no link warning: %v", res.Warnings)
+	}
+	for _, c := range state.Candidates {
+		if c.ID == "claude" {
+			t.Fatal("linked canary folder probed")
+		}
+	}
+}

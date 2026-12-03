@@ -134,7 +134,7 @@ func (r Runner) argv(prompt string) []string {
 
 func (e *Env) ProbeStart(cfg ProbeConfig, req api.ActionRequest) (api.ActionResult, ProbeState, error) {
 	state := ProbeState{Workspace: cfg.Workspace, Candidates: cfg.Candidates, Seen: map[string][]string{}}
-	pl := &plan{action: probeAction}
+	pl := &plan{action: probeAction, stops: []string{cfg.Workspace}}
 	made := map[string]bool{}
 	mkdirs := func(dir string) error {
 		var missing []string
@@ -161,13 +161,12 @@ func (e *Env) ProbeStart(cfg ProbeConfig, req api.ActionRequest) (api.ActionResu
 	state.Candidates = nil
 	var canaries []string
 	for _, c := range cfg.Candidates {
-		root := c.Resolve(e.Homes, cfg.Workspace)
-		if target, ok := e.linkedOnTheWay(root, cfg.Workspace); ok {
-			pl.warnings = append(pl.warnings, fmt.Sprintf("%s linked to %s: not probed", root, target))
+		dir := filepath.Join(c.Resolve(e.Homes, cfg.Workspace), ProbePrefix+c.ID)
+		if link, target, ok := e.linkedOnTheWay(dir, cfg.Workspace); ok {
+			pl.warnings = append(pl.warnings, fmt.Sprintf("%s linked to %s: not probed", link, target))
 			continue
 		}
 		state.Candidates = append(state.Candidates, c)
-		dir := filepath.Join(root, ProbePrefix+c.ID)
 		if err := mkdirs(dir); err != nil {
 			return api.ActionResult{}, state, err
 		}

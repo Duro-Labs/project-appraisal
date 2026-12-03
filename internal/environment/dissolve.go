@@ -63,7 +63,7 @@ func (e *Env) Dissolve(cfg DissolveConfig, req api.ActionRequest) (DissolveRepor
 	out := DissolveReport{Repos: []RepoReport{}}
 	pl := &plan{action: "dissolve-sets", commands: []string{"refresh every set-repo branch in the catalog (database only)"}}
 	for _, repo := range cfg.Repos {
-		if target, ok := e.linkedOnTheWay(repo.Dir); ok {
+		if _, target, ok := e.linkedOnTheWay(repo.Dir); ok {
 			pl.refused = fmt.Sprintf("%s linked to %s: take over or unlink first", repo.Dir, target)
 			out.Result, _ = e.finish(pl, api.ActionRequest{DryRun: true})
 			return out, nil
@@ -170,7 +170,7 @@ func (e *Env) Dissolve(cfg DissolveConfig, req api.ActionRequest) (DissolveRepor
 	return out, err
 }
 
-func (e *Env) linkedOnTheWay(dir string, stops ...string) (string, bool) {
+func (e *Env) linkedOnTheWay(dir string, stops ...string) (string, string, bool) {
 	homes := append([]string{e.Homes.Claude, e.Homes.Codex, e.Homes.Cursor, e.Homes.Agents}, stops...)
 	for p := dir; p != filepath.Dir(p) && !slices.Contains(homes, p); p = filepath.Dir(p) {
 		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
@@ -178,8 +178,8 @@ func (e *Env) linkedOnTheWay(dir string, stops ...string) (string, bool) {
 			if err != nil {
 				target, _ = os.Readlink(p)
 			}
-			return target, true
+			return p, target, true
 		}
 	}
-	return "", false
+	return "", "", false
 }

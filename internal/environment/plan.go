@@ -22,6 +22,7 @@ type plan struct {
 	refused    string
 	keys       []catalog.PlacementKey
 	workspaces []int64
+	stops      []string
 	commands   []string
 	commit     func() error
 	placement  *catalog.PlacementChange

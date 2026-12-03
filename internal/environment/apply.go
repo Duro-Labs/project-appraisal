@@ -26,7 +26,14 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 		}
 		return api.ActionResult{}, err
 	}
+	stops, err := e.stops(p)
+	if err != nil {
+		return fail(err)
+	}
 	for i, o := range p.ops {
+		if err := e.refuseLinked(o, stops); err != nil {
+			return fail(err)
+		}
 		if o.Kind != "save_version" {
 			if err := run.Keep(o.Path); err != nil {
 				return fail(fmt.Errorf("back up %s: %w", o.Path, err))
@@ -36,6 +43,9 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 			if err := e.opHook(i, o); err != nil {
 				return fail(fmt.Errorf("%s %s: %w", o.Kind, o.Path, err))
 			}
+		}
+		if err := e.refuseLinked(o, stops); err != nil {
+			return fail(err)
 		}
 		warning, err := execute(o)
 		if err != nil {
@@ -55,6 +65,34 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 	}
 	res.Run, res.BackupDir = run.ID, run.Dir
 	return res, nil
+}
+
+var changesPath = map[string]bool{"mkdir": true, "write": true, "replace": true, "link": true, "remove": true, "rmdir": true, "remove_tree": true, "copy_in": true}
+
+func (e *Env) stops(p *plan) ([]string, error) {
+	stops := append([]string{}, p.stops...)
+	ids := append([]int64{}, p.workspaces...)
+	for _, k := range p.keys {
+		ids = append(ids, k.WorkspaceID)
+	}
+	for _, id := range ids {
+		ws, err := e.Catalog.WorkspaceInfo(id)
+		if err != nil {
+			return nil, err
+		}
+		stops = append(stops, ws.Paths...)
+	}
+	return stops, nil
+}
+
+func (e *Env) refuseLinked(o op, stops []string) error {
+	if !changesPath[o.Kind] {
+		return nil
+	}
+	if link, target, ok := e.linkedOnTheWay(filepath.Dir(o.Path), stops...); ok {
+		return fmt.Errorf("%s %s: %s linked to %s: take over or unlink first", o.Kind, o.Path, link, target)
+	}
+	return nil
 }
 
 func execute(o op) (string, error) {
