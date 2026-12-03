@@ -2,7 +2,7 @@
 
 Measures where AI spend goes. `appraisal sweep` reads every local Claude Code, Codex and Hermes session, links sessions that are the same piece of work, and totals their tokens per group. `appraisal serve` opens a local page to merge, split, nest and rename groups; totals recalculate on every edit.
 
-The **Environment** view lists the skills, rules, memories, hooks and plugins found in each workspace and in the catalog. It shows which files are already in the catalog, which are built into a tool, and why a file was not ingested. Catalog items can have several versions from this machine or imported inventories, with origins and file diffs. Catalog scanning and browsing do not change the agent files on disk; catalog items are inactive until a future deployment feature is built.
+The **Environment** view lists the skills, rules, memories, hooks and plugins found in each workspace and in the catalog. It shows which files are already in the catalog, which are built into a tool, and why a file was not ingested. Catalog items can have several versions from this machine or imported inventories, with origins and file diffs. Catalog scanning and browsing do not change the agent files on disk. The Environment view also acts on them: it activates skills globally or per project, shows drift between the catalog and the files on disk, takes a workspace over and restores backups. Every action shows a dry run first. Applied actions are backed up under the data folder's `backups/`, and backups are never pruned. Nothing is written until the location table in `internal/locations/locations.json` has been confirmed by `appraisal env probe-locations`.
 
     make build                     # builds web assets with Node, then the Go binary
     go build -o appraisal ./cmd/appraisal  # also works with committed web assets; no Node needed
@@ -13,6 +13,11 @@ The **Environment** view lists the skills, rules, memories, hooks and plugins fo
     ./appraisal catalog import FILE.json
     ./appraisal catalog status
     ./appraisal serve              # http://127.0.0.1:7790
+    ./appraisal env workspaces
+    ./appraisal env action '{"Action":"make_global","ItemID":12}'   # dry run; add --apply to write
+    ./appraisal env take-over global                                 # dry run; add --apply to write
+    ./appraisal env backups
+    ./appraisal env restore RUN --apply
 
 Reads `~/.claude/projects` plus any archived copies unpacked to `<data>/archives/claude/<name>/projects` (a session already present live is never replaced by its archived copy), `$CODEX_HOME` (default `~/.codex`) and every Hermes profile `state.db` under `$HERMES_HOME` (default `$XDG_DATA_HOME/hermes` if present, else `~/.hermes`), all read-only. Writes only `$XDG_DATA_HOME/project-appraisal/appraisal.db` (default `~/.local/share/project-appraisal/`).
 
