@@ -1,13 +1,92 @@
 {
-  "Note": "Folders each tool reads skills from. Seeded from documented locations; every entry stays unconfirmed until the live probe (appraisal env probe-locations) confirms it.",
-  "Tested": "",
+  "Note": "Confirmed by appraisal env probe-locations: each tool listed the probe skill written to the folder.",
+  "Tested": "2026-12-03 (Claude Code 2.1.336, codex-cli 0.172.0, Cursor 3.32.24)",
   "Locations": [
-    {"ID": "claude", "Kind": "skill", "Scope": "global", "Dir": "{claude}/skills", "Tools": ["Claude", "Cursor"], "Confirmed": false},
-    {"ID": "codex", "Kind": "skill", "Scope": "global", "Dir": "{codex}/skills", "Tools": ["Codex", "Cursor"], "Confirmed": false},
-    {"ID": "agents", "Kind": "skill", "Scope": "global", "Dir": "{agents}/skills", "Tools": ["Codex"], "Confirmed": false},
-    {"ID": "cursor", "Kind": "skill", "Scope": "global", "Dir": "{cursor}/skills", "Tools": ["Cursor"], "Confirmed": false},
-    {"ID": "p-claude", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.claude/skills", "Tools": ["Claude", "Cursor"], "Confirmed": false},
-    {"ID": "p-agents", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.agents/skills", "Tools": ["Codex"], "Confirmed": false},
-    {"ID": "p-cursor", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.cursor/skills", "Tools": ["Cursor"], "Confirmed": false}
+    {
+      "ID": "claude",
+      "Kind": "skill",
+      "Scope": "global",
+      "Dir": "{claude}/skills",
+      "Tools": [
+        "Claude",
+        "Cursor"
+      ],
+      "Confirmed": true
+    },
+    {
+      "ID": "codex",
+      "Kind": "skill",
+      "Scope": "global",
+      "Dir": "{codex}/skills",
+      "Tools": [
+        "Codex",
+        "Cursor"
+      ],
+      "Confirmed": true
+    },
+    {
+      "ID": "cursor",
+      "Kind": "skill",
+      "Scope": "global",
+      "Dir": "{cursor}/skills",
+      "Tools": [
+        "Cursor"
+      ],
+      "Confirmed": true
+    },
+    {
+      "ID": "agents",
+      "Kind": "skill",
+      "Scope": "global",
+      "Dir": "{agents}/skills",
+      "Tools": [
+        "Codex",
+        "Cursor"
+      ],
+      "Confirmed": true
+    },
+    {
+      "ID": "p-claude",
+      "Kind": "skill",
+      "Scope": "project",
+      "Dir": "{ws}/.claude/skills",
+      "Tools": [
+        "Claude",
+        "Cursor"
+      ],
+      "Confirmed": true
+    },
+    {
+      "ID": "p-codex",
+      "Kind": "skill",
+      "Scope": "project",
+      "Dir": "{ws}/.codex/skills",
+      "Tools": [
+        "Codex",
+        "Cursor"
+      ],
+      "Confirmed": true
+    },
+    {
+      "ID": "p-agents",
+      "Kind": "skill",
+      "Scope": "project",
+      "Dir": "{ws}/.agents/skills",
+      "Tools": [
+        "Codex",
+        "Cursor"
+      ],
+      "Confirmed": true
+    },
+    {
+      "ID": "p-cursor",
+      "Kind": "skill",
+      "Scope": "project",
+      "Dir": "{ws}/.cursor/skills",
+      "Tools": [
+        "Cursor"
+      ],
+      "Confirmed": true
+    }
   ]
 }
