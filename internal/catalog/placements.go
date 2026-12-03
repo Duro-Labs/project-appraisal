@@ -42,6 +42,31 @@ type Takeover struct {
 
 type PlacementKey struct{ ItemID, WorkspaceID int64 }
 
+type FoundSkill struct {
+	ItemID     int64
+	Name, Path string
+}
+
+func (c *Catalog) UnmanagedSkills(workspaceID int64) ([]FoundSkill, error) {
+	rows, err := c.db.Query(`SELECT DISTINCT f.item_id, f.name, f.path FROM catalog_findings f
+		JOIN catalog_sources s ON s.id=f.source_id AND s.kind='scan'
+		WHERE f.workspace_id=? AND f.kind='skill' AND f.item_id IS NOT NULL AND f.version_id IS NOT NULL
+		ORDER BY f.path`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FoundSkill{}
+	for rows.Next() {
+		var skill FoundSkill
+		if err := rows.Scan(&skill.ItemID, &skill.Name, &skill.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, skill)
+	}
+	return out, rows.Err()
+}
+
 type PlacementFilter struct {
 	ItemID, WorkspaceID int64
 	State               string

@@ -23,6 +23,8 @@ func (e *Env) Do(req api.ActionRequest) (api.ActionResult, error) {
 		return e.RevertDrift(req)
 	case api.ActionRestoreBackup:
 		return e.Restore(req)
+	case api.ActionTakeOver:
+		return e.TakeOver(req)
 	default:
 		return api.ActionResult{}, badRequest("unknown action %q", req.Action)
 	}
