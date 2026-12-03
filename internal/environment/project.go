@@ -91,7 +91,7 @@ func depth(path string) int { return strings.Count(path, string(filepath.Separat
 func (e *Env) project(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool, opts options) (*plan, error) {
 	pr := &projector{
 		e:          e,
-		pl:         &plan{action: action, overwriteDrift: opts.overwriteDrift, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}},
+		pl:         &plan{action: action, overwriteDrift: opts.overwriteDrift, files: opts.files, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}},
 		exists:     map[string]fs.FileInfo{},
 		manifest:   map[string]catalog.Projection{},
 		desired:    map[string]*entry{},
@@ -164,6 +164,7 @@ func (e *Env) project(action string, item catalog.ItemInfo, ws catalog.Workspace
 		_, err := e.Catalog.SavePlacement(change)
 		return err
 	}
+	pr.pl.placement = &change
 	return pr.pl, nil
 }
 
@@ -185,9 +186,13 @@ func (pr *projector) roots(item catalog.ItemInfo, ws catalog.WorkspaceInfo) ([]*
 	if len(pr.refusals) > 0 {
 		return nil, nil
 	}
-	files, err := e.Catalog.VersionFiles(p.VersionID)
-	if err != nil {
-		return nil, err
+	files := pr.pl.files
+	if files == nil {
+		var err error
+		files, err = e.Catalog.VersionFiles(p.VersionID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var absent, redacted, outside []string
 	for _, f := range files {

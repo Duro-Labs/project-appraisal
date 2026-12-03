@@ -40,7 +40,10 @@ func (e *Env) git(dir string, args ...string) ([]byte, error) {
 	return cmd.Output()
 }
 
-type options struct{ overwriteDrift bool }
+type options struct {
+	overwriteDrift bool
+	files          []catalog.File
+}
 
 func (e *Env) Activate(req api.ActionRequest) (api.ActionResult, error) {
 	return e.activate(req, options{})

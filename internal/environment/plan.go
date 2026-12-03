@@ -24,6 +24,8 @@ type plan struct {
 	workspaces []int64
 	commands   []string
 	commit     func() error
+	placement  *catalog.PlacementChange
+	files      []catalog.File
 
 	overwriteDrift bool
 }
