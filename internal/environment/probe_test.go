@@ -119,3 +119,53 @@ func TestLoadedSkillsFlagsInactiveCatalogSkills(t *testing.T) {
 		t.Fatalf("%+v", reports)
 	}
 }
+
+func TestProbeSkipsLinkedFolders(t *testing.T) {
+	f := newFixture(t)
+	ws := t.TempDir()
+	target := t.TempDir()
+	skills := filepath.Join(f.homes.Claude, "skills")
+	os.Remove(skills)
+	if err := os.Symlink(target, skills); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ProbeConfig{Candidates: DefaultCandidates(), Runners: DefaultRunners[:1], Workspace: ws,
+		Exec: func(string, []string) ([]byte, error) { return []byte("appraisal-probe-codex\n"), nil }}
+	res, state, err := f.env.ProbeStart(cfg, api.ActionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(target); len(entries) != 0 {
+		t.Fatalf("canary written through the link: %v", entries)
+	}
+	if !strings.Contains(strings.Join(res.Warnings, "\n"), skills+" linked to") {
+		t.Fatalf("no link warning: %v", res.Warnings)
+	}
+	for _, c := range state.Candidates {
+		if c.ID == "claude" {
+			t.Fatal("linked candidate probed")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(f.homes.Codex, "skills", "appraisal-probe-codex", "SKILL.md")); err != nil {
+		t.Fatal("other candidates not probed")
+	}
+}
+
+func TestProbeRestoreFailureNamesRunAndCanaries(t *testing.T) {
+	f := newFixture(t)
+	ws := t.TempDir()
+	stray := filepath.Join(ws, ".claude", "stray.txt")
+	cfg := ProbeConfig{Candidates: DefaultCandidates(), Runners: DefaultRunners[:1], Workspace: ws,
+		Exec: func(string, []string) ([]byte, error) {
+			os.WriteFile(stray, []byte("x"), 0o644)
+			return nil, os.ErrPermission
+		}}
+	_, _, err := f.env.ProbeStart(cfg, api.ActionRequest{})
+	if err == nil {
+		t.Fatal("runner error swallowed")
+	}
+	runs, _ := f.env.Backups.List()
+	if len(runs) != 1 || !strings.Contains(err.Error(), runs[0].ID) || !strings.Contains(err.Error(), filepath.Join(ws, ".claude", "skills", "appraisal-probe-p-claude", "SKILL.md")) {
+		t.Fatalf("error does not name the run and canaries: %v", err)
+	}
+}

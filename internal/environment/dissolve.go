@@ -170,8 +170,8 @@ func (e *Env) Dissolve(cfg DissolveConfig, req api.ActionRequest) (DissolveRepor
 	return out, err
 }
 
-func (e *Env) linkedOnTheWay(dir string) (string, bool) {
-	homes := []string{e.Homes.Claude, e.Homes.Codex, e.Homes.Cursor, e.Homes.Agents}
+func (e *Env) linkedOnTheWay(dir string, stops ...string) (string, bool) {
+	homes := append([]string{e.Homes.Claude, e.Homes.Codex, e.Homes.Cursor, e.Homes.Agents}, stops...)
 	for p := dir; p != filepath.Dir(p) && !slices.Contains(homes, p); p = filepath.Dir(p) {
 		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			target, err := filepath.EvalSymlinks(p)

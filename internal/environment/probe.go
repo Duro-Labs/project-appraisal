@@ -158,11 +158,20 @@ func (e *Env) ProbeStart(cfg ProbeConfig, req api.ActionRequest) (api.ActionResu
 		}
 		return nil
 	}
+	state.Candidates = nil
+	var canaries []string
 	for _, c := range cfg.Candidates {
-		dir := filepath.Join(c.Resolve(e.Homes, cfg.Workspace), ProbePrefix+c.ID)
+		root := c.Resolve(e.Homes, cfg.Workspace)
+		if target, ok := e.linkedOnTheWay(root, cfg.Workspace); ok {
+			pl.warnings = append(pl.warnings, fmt.Sprintf("%s linked to %s: not probed", root, target))
+			continue
+		}
+		state.Candidates = append(state.Candidates, c)
+		dir := filepath.Join(root, ProbePrefix+c.ID)
 		if err := mkdirs(dir); err != nil {
 			return api.ActionResult{}, state, err
 		}
+		canaries = append(canaries, filepath.Join(dir, "SKILL.md"))
 		body := fmt.Sprintf("---\nname: %[1]s%[2]s\ndescription: Location probe %[2]s for project-appraisal. Not a working skill.\n---\n# Probe %[2]s\n", ProbePrefix, c.ID)
 		pl.ops = append(pl.ops, op{Kind: "write", Path: filepath.Join(dir, "SKILL.md"), Content: []byte(body), Mode: 0o644})
 	}
@@ -183,7 +192,7 @@ func (e *Env) ProbeStart(cfg ProbeConfig, req api.ActionRequest) (api.ActionResu
 		res.Warnings[i] = strings.ReplaceAll(w, "<run>", res.Run)
 	}
 	fail := func(err error) (api.ActionResult, ProbeState, error) {
-		if _, rerr := e.Backups.Restore(res.Run); rerr != nil {
+		if rerr := e.restoreProbe(res.Run, canaries); rerr != nil {
 			err = errors.Join(err, rerr)
 		}
 		return api.ActionResult{}, state, err
@@ -203,6 +212,20 @@ func (e *Env) ProbeStart(cfg ProbeConfig, req api.ActionRequest) (api.ActionResu
 		return fail(err)
 	}
 	return res, state, nil
+}
+
+func (e *Env) restoreProbe(run string, canaries []string) error {
+	_, err := e.Backups.Restore(run)
+	if err == nil {
+		return nil
+	}
+	var left []string
+	for _, p := range canaries {
+		if _, serr := os.Lstat(p); serr == nil {
+			left = append(left, p)
+		}
+	}
+	return fmt.Errorf("probe %s was not restored: %w; remove the stray files, then remove the canaries or run restore_backup for %s. Canaries still present: %s", run, err, run, strings.Join(left, ", "))
 }
 
 func markSeen(seen map[string][]string, candidates []locations.Location, tool string, names []string) {
@@ -246,7 +269,11 @@ func (e *Env) ProbeFinish(run string, cursorAnswer []byte, tested string) (locat
 		state.Seen = map[string][]string{}
 	}
 	markSeen(state.Seen, state.Candidates, "Cursor", names)
-	if _, err := e.Backups.Restore(run); err != nil {
+	var canaries []string
+	for _, c := range state.Candidates {
+		canaries = append(canaries, filepath.Join(c.Resolve(e.Homes, state.Workspace), ProbePrefix+c.ID, "SKILL.md"))
+	}
+	if err := e.restoreProbe(run, canaries); err != nil {
 		return locations.Table{}, err
 	}
 	return ProbeTable(state.Candidates, state.Seen, tested), nil
