@@ -20,10 +20,11 @@ import (
 	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
-const usage = `usage: appraisal <sweep|status|serve> [flags]
+const usage = `usage: appraisal <sweep|status|serve|catalog> [flags]
   sweep   read new session logs, link and judge them
   status  what was swept, skipped and judged
-  serve   review and edit groups at http://127.0.0.1:7790`
+  serve   review and edit groups at http://127.0.0.1:7790
+  catalog scan | import FILE | status: build the read-only catalog (writes only the database)`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -35,6 +36,12 @@ func main() {
 		fatal(err)
 	}
 	cmd := os.Args[1]
+	if cmd == "catalog" {
+		if err := catalogMain(os.Args[2:], home, envOr("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	dataHome := envOr("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	data := fs.String("data", filepath.Join(dataHome, "project-appraisal"), "data directory")
