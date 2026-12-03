@@ -2,7 +2,10 @@ package scan
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -87,7 +90,7 @@ func Build(opts Options) (Snapshot, error) {
 	if u, err := user.Current(); err == nil {
 		snap.User = u.Username
 	}
-	for tool, dir := range map[string]string{"claude": opts.Config.ClaudeHome, "codex": opts.Config.CodexHome, "hermes": opts.Config.HermesHome, "shared": opts.Config.SharedHome} {
+	for tool, dir := range map[string]string{"claude": opts.Config.ClaudeHome, "codex": opts.Config.CodexHome, "cursor": opts.Config.CursorHome, "hermes": opts.Config.HermesHome, "shared": opts.Config.SharedHome} {
 		if dir != "" {
 			snap.Homes[tool] = tilde(opts.Home, dir)
 		}
@@ -185,7 +188,7 @@ func normalizeRemote(raw string) string {
 func bundleEntries(skillMD string, content bool) []EntryFile {
 	files, err := SkillFiles(skillMD)
 	if err != nil {
-		return []EntryFile{{Path: filepath.Base(skillMD), Error: err.Error()}}
+		return []EntryFile{{Path: ".", Error: err.Error()}}
 	}
 	out := make([]EntryFile, 0, len(files))
 	for _, f := range files {
@@ -196,6 +199,9 @@ func bundleEntries(skillMD string, content bool) []EntryFile {
 		}
 		if f.Size > MaxContent {
 			e.Error = ErrTooLarge.Error()
+			if e.SHA256, err = hashFile(f.Abs); err != nil {
+				e.Error = err.Error()
+			}
 			out = append(out, e)
 			continue
 		}
@@ -218,4 +224,17 @@ func bundleEntries(skillMD string, content bool) []EntryFile {
 		out = append(out, e)
 	}
 	return out
+}
+
+func hashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

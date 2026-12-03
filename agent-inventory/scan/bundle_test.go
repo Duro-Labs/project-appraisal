@@ -138,3 +138,55 @@ func TestSnapshotReadsSymlinkedFileThroughTheLink(t *testing.T) {
 		t.Fatalf("broken = %+v", g)
 	}
 }
+
+func TestSkillFilesKeepsWalkingPastAnUnreadableFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	dir := filepath.Join(t.TempDir(), "skill")
+	write(t, filepath.Join(dir, "SKILL.md"), "skill")
+	write(t, filepath.Join(dir, "a.md"), "a")
+	write(t, filepath.Join(dir, "locked", "secret.md"), "s")
+	write(t, filepath.Join(dir, "z.md"), "z")
+	locked := filepath.Join(dir, "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o700) })
+	files, err := SkillFiles(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths, failed []string
+	for _, f := range files {
+		paths = append(paths, f.Path)
+		if f.Error != "" {
+			failed = append(failed, f.Path)
+		}
+	}
+	if strings.Join(paths, ",") != "SKILL.md,a.md,locked,z.md" || strings.Join(failed, ",") != "locked" {
+		t.Fatalf("paths = %v, failed = %v", paths, failed)
+	}
+	entries := bundleEntries(filepath.Join(dir, "SKILL.md"), true)
+	if len(entries) != 4 || entries[2].Error == "" || entries[0].Content == nil || entries[3].SHA256 == "" {
+		t.Fatalf("entries = %+v", entries)
+	}
+}
+
+func TestBundleEntriesNamesTheFolderWhenItCannotBeResolved(t *testing.T) {
+	entries := bundleEntries(filepath.Join(t.TempDir(), "gone", "SKILL.md"), true)
+	if len(entries) != 1 || entries[0].Path != "." || entries[0].Error == "" {
+		t.Fatalf("entries = %+v", entries)
+	}
+}
+
+func TestBundleEntriesHashesFilesTooLargeToCarry(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "skill")
+	write(t, filepath.Join(dir, "SKILL.md"), "skill")
+	big := strings.Repeat("x", MaxContent+1)
+	write(t, filepath.Join(dir, "big.md"), big)
+	entries := bundleEntries(filepath.Join(dir, "SKILL.md"), true)
+	if e := entries[1]; e.Path != "big.md" || e.SHA256 != Hash([]byte(big)) || e.Content != nil || e.Base64 != nil {
+		t.Fatalf("big = %+v", e)
+	}
+}

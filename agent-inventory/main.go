@@ -1,4 +1,4 @@
-// Command agent-inventory maps every Claude Code, Codex and Hermes skill, rule, memory and hook on this machine into one JSON file.
+// Command agent-inventory maps every Claude Code, Codex, Cursor and Hermes skill, rule, memory and hook on this machine into one JSON file.
 package main
 
 import (
@@ -35,7 +35,7 @@ func main() {
 	flag.Var(&scanRoots, "scan", "also inventory every git repo under this folder (repeatable)")
 	flag.Var(&workspaces, "workspace", "also inventory this project folder (repeatable)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: agent-inventory [flags]\n\nWrites every skill, rule, memory and hook that Claude Code, Codex and Hermes load on this machine to one JSON file.\nSecrets in file contents are redacted; review the file before sharing it.\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: agent-inventory [flags]\n\nWrites every skill, rule, memory and hook that Claude Code, Codex, Cursor and Hermes load on this machine to one JSON file.\nSecrets in file contents are redacted; review the file before sharing it.\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

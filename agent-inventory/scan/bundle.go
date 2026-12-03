@@ -26,7 +26,9 @@ func SkillFiles(skillMD string) ([]BundleFile, error) {
 	var out []BundleFile
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			rel, _ := filepath.Rel(dir, path)
+			out = append(out, BundleFile{Path: filepath.ToSlash(rel), Error: err.Error()})
+			return nil
 		}
 		if path != dir && skipBundle[d.Name()] {
 			if d.IsDir() {

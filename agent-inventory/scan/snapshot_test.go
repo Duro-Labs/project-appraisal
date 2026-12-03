@@ -125,3 +125,19 @@ func TestNormalizeRemote(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotListsEveryToolHome(t *testing.T) {
+	home := t.TempDir()
+	cfg := Config{ClaudeHome: filepath.Join(home, ".claude"), CodexHome: filepath.Join(home, ".codex"), CursorHome: filepath.Join(home, ".cursor"),
+		HermesHome: filepath.Join(home, ".hermes"), SharedHome: filepath.Join(home, ".agents")}
+	snap, err := Build(Options{Home: home, Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"claude": "~/.claude", "codex": "~/.codex", "cursor": "~/.cursor", "hermes": "~/.hermes", "shared": "~/.agents"}
+	for tool, dir := range want {
+		if snap.Homes[tool] != dir {
+			t.Errorf("homes[%s] = %q, want %q", tool, snap.Homes[tool], dir)
+		}
+	}
+}
