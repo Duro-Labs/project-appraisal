@@ -63,7 +63,7 @@ func SessionWorkspaces(h SessionHomes) []string {
 		}
 	}
 	for _, dir := range glob(under(h.ClaudeProjects, "*")) {
-		keep(resolveProjectName(filepath.Base(dir)))
+		keep(ResolveProjectName(filepath.Base(dir)))
 	}
 	for _, dir := range CursorWorkspaces(h.CursorHome, h.CursorUserDirs) {
 		seen[dir] = true
@@ -114,7 +114,7 @@ func CursorWorkspaces(cursorHome string, userDirs []string) []string {
 		}
 	}
 	for _, dir := range glob(under(cursorHome, "projects", "*")) {
-		if found := resolveProjectName("-" + filepath.Base(dir)); found != "" {
+		if found := ResolveProjectName("-" + filepath.Base(dir)); found != "" {
 			keep(found)
 		}
 	}
@@ -154,8 +154,8 @@ func workspaceFolders(file string) []string {
 	return out
 }
 
-// resolveProjectName finds the existing folder a ~/.claude/projects entry was named after; the name outlives pruned transcripts.
-func resolveProjectName(name string) string {
+// ResolveProjectName finds the existing folder a ~/.claude/projects entry was named after; the name outlives pruned transcripts.
+func ResolveProjectName(name string) string {
 	var find func(dir, rest string) string
 	find = func(dir, rest string) string {
 		if rest == "" {

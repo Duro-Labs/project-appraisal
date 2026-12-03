@@ -7,13 +7,13 @@ import (
 	"sort"
 )
 
-type plugin struct {
-	key, scope, installPath, projectPath string
-	enabled                              bool
+type Plugin struct {
+	Key, Scope, InstallPath, ProjectPath string
+	Enabled                              bool
 }
 
-// installedPlugins reads Claude's installed_plugins.json; a user plugin is on when settings.json enables it, a project plugin when its project's settings do.
-func installedPlugins(claudeHome string) []plugin {
+// InstalledPlugins reads Claude's installed_plugins.json; a user plugin is on when settings.json enables it, a project plugin when its project's settings do.
+func InstalledPlugins(claudeHome string) []Plugin {
 	var installed struct {
 		Plugins map[string][]struct {
 			Scope       string `json:"scope"`
@@ -26,19 +26,19 @@ func installedPlugins(claudeHome string) []plugin {
 		return nil
 	}
 	userEnabled := enabledPlugins(under(claudeHome, "settings.json"), under(claudeHome, "settings.local.json"))
-	var out []plugin
+	var out []Plugin
 	for key, installs := range installed.Plugins {
 		for _, install := range installs {
-			p := plugin{key: key, scope: install.Scope, installPath: install.InstallPath, projectPath: install.ProjectPath}
+			p := Plugin{Key: key, Scope: install.Scope, InstallPath: install.InstallPath, ProjectPath: install.ProjectPath}
 			if install.ProjectPath != "" && install.Scope != "user" {
-				p.enabled = enabledPlugins(filepath.Join(install.ProjectPath, ".claude", "settings.json"), filepath.Join(install.ProjectPath, ".claude", "settings.local.json"))[key]
+				p.Enabled = enabledPlugins(filepath.Join(install.ProjectPath, ".claude", "settings.json"), filepath.Join(install.ProjectPath, ".claude", "settings.local.json"))[key]
 			} else {
-				p.enabled = userEnabled[key]
+				p.Enabled = userEnabled[key]
 			}
 			out = append(out, p)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].key+out[i].installPath < out[j].key+out[j].installPath })
+	sort.Slice(out, func(i, j int) bool { return out[i].Key+out[i].InstallPath < out[j].Key+out[j].InstallPath })
 	return out
 }
 
