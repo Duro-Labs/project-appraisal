@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"appraisal/internal/api"
-	"appraisal/internal/artifact"
 	"appraisal/internal/catalog"
 	"appraisal/internal/environment"
 	"appraisal/internal/group"
@@ -24,19 +23,13 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-//go:embed legacy.html
-var legacyPage []byte
-
 const maxBody = 64 << 10
 
 type Server struct {
 	Store     *store.Store
 	Threshold float64
-	Artifacts artifact.Config
 	Catalog   *catalog.Catalog
 	Env       *environment.Env
-
-	CursorUserDirs []string
 }
 
 func (s *Server) Handler() http.Handler {
@@ -44,7 +37,6 @@ func (s *Server) Handler() http.Handler {
 	assets, _ := fs.Sub(dist, "dist")
 	index, _ := fs.ReadFile(assets, "index.html")
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { page(w, index) })
-	mux.HandleFunc("GET /legacy", func(w http.ResponseWriter, r *http.Request) { page(w, legacyPage) })
 	files := http.FileServerFS(assets)
 	mux.Handle("GET /assets/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -62,10 +54,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/decisions", s.decide)
 	mux.HandleFunc("POST /api/actions", s.withEnv(s.actions))
 	mux.HandleFunc("GET /api/backups", s.withEnv(s.backups))
-	mux.HandleFunc("GET /api/artifacts", s.artifacts)
-	mux.HandleFunc("GET /api/artifact", s.artifact)
-	mux.HandleFunc("PUT /api/artifact", s.saveArtifact)
-	mux.HandleFunc("DELETE /api/artifact", s.deleteArtifact)
 	return loopbackOnly(mux)
 }
 

@@ -11,14 +11,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"appraisal/internal/artifact"
 	"appraisal/internal/catalog"
 	"appraisal/internal/link"
 	"appraisal/internal/scope"
 	"appraisal/internal/store"
 	"appraisal/internal/sweep"
 	"appraisal/internal/web"
-	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
 const usage = `usage: appraisal <sweep|status|serve|catalog|env> [flags]
@@ -127,13 +125,7 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		srv := &web.Server{Store: st, Threshold: *threshold, Artifacts: artifact.Config{
-			ClaudeHome: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
-			CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
-			CursorHome: filepath.Join(home, ".cursor"),
-			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, xdgData)),
-			SharedHome: filepath.Join(home, ".agents"),
-		}, CursorUserDirs: scan.CursorUserDirs(home), Catalog: cat, Env: env}
+		srv := &web.Server{Store: st, Threshold: *threshold, Catalog: cat, Env: env}
 		fmt.Printf("http://%s\n", *addr)
 		if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 			fatal(err)

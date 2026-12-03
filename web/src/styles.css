@@ -55,3 +55,12 @@ main{min-height:calc(100vh - 54px)}
 table{border-collapse:collapse;width:100%;margin:8px 0}
 td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 pre{white-space:pre-wrap;background:var(--sel);padding:10px;border-radius:4px}
+.backups-pane{grid-column:2/-1}
+.action-dialog{position:fixed;top:10vh;left:50%;transform:translateX(-50%);width:min(720px,92vw);max-height:80vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:16px;box-shadow:0 8px 32px rgba(0,0,0,.25);z-index:10}
+.action-dialog h3{margin-top:0}
+.action-dialog ul{padding-left:20px;word-break:break-all}
+.dialog-buttons,.placement,.activate{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.placement,.activate{padding:8px 0;border-bottom:1px solid var(--line)}
+.placement>h4,.placement>p,.placement>ul,.activate>h3,.activate>fieldset{flex-basis:100%;margin:4px 0}
+.workspace-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.workspace-header h2{margin:0}

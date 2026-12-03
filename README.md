@@ -2,7 +2,7 @@
 
 Measures where AI spend goes. `appraisal sweep` reads every local Claude Code, Codex and Hermes session, links sessions that are the same piece of work, and totals their tokens per group. `appraisal serve` opens a local page to merge, split, nest and rename groups; totals recalculate on every edit.
 
-The **Environment** view lists the skills, rules, memories, hooks and plugins found in each workspace and in the catalog. It shows which files are already in the catalog, which are built into a tool, and why a file was not ingested. Catalog items can have several versions from this machine or imported inventories, with origins and file diffs. Catalog scanning and browsing do not change the agent files on disk; catalog items are inactive until a future deployment feature is built. The previous live file editor remains at `/legacy`.
+The **Environment** view lists the skills, rules, memories, hooks and plugins found in each workspace and in the catalog. It shows which files are already in the catalog, which are built into a tool, and why a file was not ingested. Catalog items can have several versions from this machine or imported inventories, with origins and file diffs. Catalog scanning and browsing do not change the agent files on disk; catalog items are inactive until a future deployment feature is built.
 
     make build                     # builds web assets with Node, then the Go binary
     go build -o appraisal ./cmd/appraisal  # also works with committed web assets; no Node needed
