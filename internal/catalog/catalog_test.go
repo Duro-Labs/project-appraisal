@@ -33,7 +33,7 @@ func TestSourcesAndWorkspaces(t *testing.T) {
 	}
 	second, _ := c.AddSource(Source{Kind: "import", Label: "teammate", Path: "/tmp/x.json"})
 	if first == second {
-		t.Fatal("each ingest run is its own source")
+		t.Fatal("different sources get different IDs")
 	}
 	global, _ := c.PutWorkspace(Workspace{Name: "Global"})
 	main, _ := c.PutWorkspace(Workspace{Path: "/w/app", Remote: "github.com/o/app", Name: "app"})
