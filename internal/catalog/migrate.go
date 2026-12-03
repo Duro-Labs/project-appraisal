@@ -11,7 +11,7 @@ type migration struct {
 	sql     string
 }
 
-var migrations = []migration{{1, schemaV1}, {2, schemaV2}}
+var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}}
 
 const schemaV2 = `
 ALTER TABLE catalog_sources ADD COLUMN counts TEXT NOT NULL DEFAULT '{}';
@@ -46,6 +46,40 @@ CREATE TABLE catalog_hook_bindings (
   tool TEXT NOT NULL, workspace TEXT NOT NULL, config TEXT NOT NULL, event TEXT NOT NULL,
   matcher TEXT NOT NULL DEFAULT '', entry TEXT NOT NULL,
   PRIMARY KEY(item_id, source_id, tool, workspace, config, event, matcher, entry));
+`
+
+const schemaV3 = `
+CREATE TABLE catalog_placements (
+  id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES catalog_items(id),
+  workspace_id INTEGER NOT NULL REFERENCES catalog_workspaces(id),
+  state TEXT NOT NULL CHECK (state IN ('active','inactive')),
+  version_id INTEGER NOT NULL REFERENCES catalog_versions(id),
+  tools TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL,
+  UNIQUE(item_id, workspace_id));
+CREATE TABLE catalog_projections (
+  path TEXT PRIMARY KEY, placement_id INTEGER NOT NULL REFERENCES catalog_placements(id),
+  root TEXT NOT NULL, location TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('file','link','dir')),
+  sha TEXT NOT NULL DEFAULT '', mode INTEGER NOT NULL DEFAULT 0, link TEXT NOT NULL DEFAULT '',
+  written_at INTEGER NOT NULL);
+CREATE INDEX catalog_projections_placement ON catalog_projections(placement_id);
+CREATE TABLE catalog_excludes (
+  git_common TEXT NOT NULL, pattern TEXT NOT NULL,
+  placement_id INTEGER NOT NULL REFERENCES catalog_placements(id),
+  PRIMARY KEY(git_common, pattern, placement_id));
+CREATE TABLE catalog_takeovers (
+  workspace_id INTEGER NOT NULL REFERENCES catalog_workspaces(id), kind TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(workspace_id, kind));
+CREATE TABLE catalog_backup_runs (
+  run TEXT PRIMARY KEY, action TEXT NOT NULL, dir TEXT NOT NULL, request TEXT NOT NULL DEFAULT '{}',
+  db_before TEXT NOT NULL DEFAULT '{}', db_after TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,
+  restored_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE catalog_backups (
+  run TEXT NOT NULL REFERENCES catalog_backup_runs(run), seq INTEGER NOT NULL, path TEXT NOT NULL,
+  before_type TEXT NOT NULL CHECK (before_type IN ('file','link','dir','absent')),
+  backup_path TEXT NOT NULL DEFAULT '', before_hash TEXT NOT NULL DEFAULT '',
+  after_type TEXT NOT NULL DEFAULT '', after_hash TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(run, seq), UNIQUE(run, path));
 `
 
 func migrate(db *sql.DB) error {
