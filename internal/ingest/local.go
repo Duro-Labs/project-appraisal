@@ -64,6 +64,12 @@ func Scan(c *catalog.Catalog, cfg LocalConfig) (Report, error) {
 			return l.report, fmt.Errorf("%s: %w", item.Path, err)
 		}
 	}
+	if err := l.plugins(); err != nil {
+		return l.report, err
+	}
+	if err := l.bindings(listed); err != nil {
+		return l.report, err
+	}
 	if err := covers(listed, l.findings); err != nil {
 		return l.report, err
 	}
