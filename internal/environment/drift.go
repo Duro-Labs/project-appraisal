@@ -56,6 +56,12 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 			if err != nil {
 				return err
 			}
+			if path != root && scan.SkipInBundle(d.Name()) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			if path != root && !d.IsDir() && !known[path] {
 				out = append(out, api.DriftFile{Path: path, Status: "added"})
 			}
@@ -181,6 +187,12 @@ func (e *Env) RevertDrift(req api.ActionRequest) (api.ActionResult, error) {
 	return e.finish(pl, req)
 }
 
+var errSkillGone = errors.New("SKILL.md is gone")
+
+func (e *Env) refuse(req api.ActionRequest, why string) (api.ActionResult, error) {
+	return e.finish(&plan{action: req.Action, refused: why}, req)
+}
+
 func readRoot(root string, previous []catalog.File) ([]catalog.File, []string, error) {
 	old := map[string]catalog.File{}
 	for _, f := range previous {
@@ -247,7 +259,7 @@ func readRoot(root string, previous []catalog.File) ([]catalog.File, []string, e
 		return nil, nil, err
 	}
 	if !slices.ContainsFunc(files, func(f catalog.File) bool { return f.Path == "SKILL.md" }) {
-		return nil, nil, badRequest("SKILL.md is gone")
+		return nil, nil, errSkillGone
 	}
 	return files, notes, nil
 }
@@ -267,7 +279,7 @@ func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, err
 	}
 	if len(drift) == 0 {
-		return api.ActionResult{}, badRequest("no drift to adopt")
+		return e.refuse(req, "no drift to adopt")
 	}
 	rows, err := e.Catalog.Projections(p.ID)
 	if err != nil {
@@ -287,7 +299,7 @@ func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 	}
 	slices.Sort(choices)
 	if len(choices) == 0 {
-		return api.ActionResult{}, badRequest("no projected root to adopt")
+		return e.refuse(req, "no projected root to adopt")
 	}
 	previous, err := e.Catalog.VersionFiles(p.VersionID)
 	if err != nil {
@@ -298,9 +310,12 @@ func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 		selected = choices[0]
 	}
 	if !roots[selected] {
-		return api.ActionResult{}, badRequest("pick the copy to adopt: %s", strings.Join(choices, ", "))
+		return e.refuse(req, "pick the copy to adopt: "+strings.Join(choices, ", "))
 	}
 	files, notes, err := readRoot(selected, previous)
+	if errors.Is(err, errSkillGone) {
+		return e.refuse(req, err.Error())
+	}
 	if err != nil {
 		return api.ActionResult{}, err
 	}
@@ -308,11 +323,14 @@ func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 		want := catalog.Digest(files)
 		for _, root := range choices[1:] {
 			other, _, err := readRoot(root, previous)
+			if errors.Is(err, errSkillGone) {
+				return e.refuse(req, err.Error())
+			}
 			if err != nil {
 				return api.ActionResult{}, err
 			}
 			if catalog.Digest(other) != want {
-				return api.ActionResult{}, badRequest("pick the copy to adopt: %s", strings.Join(choices, ", "))
+				return e.refuse(req, "pick the copy to adopt: "+strings.Join(choices, ", "))
 			}
 		}
 	}
