@@ -20,7 +20,7 @@ test('add to a project, deactivate, take over and restore', async ({ page }) => 
 
   await workspaces.getByRole('button', { name: /example-app/ }).click();
   const releaseNotes = page.getByRole('button', { name: /release-notes/ });
-  await expect(releaseNotes).toContainText(/\bactive\b/);
+  await expect(releaseNotes).toContainText(/(?<!in)active/);
   await releaseNotes.click();
   await page.getByRole('region', { name: 'Placement in example-app' }).getByRole('button', { name: 'Deactivate' }).click();
   await apply(page, 'Deactivate', '.claude/skills/release-notes/SKILL.md');
