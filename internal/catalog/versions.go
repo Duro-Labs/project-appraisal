@@ -77,7 +77,9 @@ func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
 		if err != nil {
 			return Ref{}, err
 		}
-		ref.VersionID, _ = res.LastInsertId()
+		if ref.VersionID, err = res.LastInsertId(); err != nil {
+			return Ref{}, err
+		}
 		ref.NewVersion = true
 		for i, f := range files {
 			if _, err := tx.Exec(`INSERT INTO catalog_version_files(version_id, path, mode, blob_sha, link) VALUES(?,?,?,?,?)`, ref.VersionID, f.Path, f.Mode, shas[i], f.Link); err != nil {
@@ -101,7 +103,9 @@ func upsertItem(tx *sql.Tx, v NewVersion) (int64, bool, error) {
 	err := tx.QueryRow(`SELECT id, tools, description FROM catalog_items WHERE key=?`, v.Key).Scan(&id, &toolsJSON, &description)
 	var tools []string
 	if err == nil {
-		json.Unmarshal([]byte(toolsJSON), &tools)
+		if err := json.Unmarshal([]byte(toolsJSON), &tools); err != nil {
+			return 0, false, fmt.Errorf("item %s: stored tools: %w", v.Key, err)
+		}
 	} else if err != sql.ErrNoRows {
 		return 0, false, err
 	}

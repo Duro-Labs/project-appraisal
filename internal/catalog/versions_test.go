@@ -82,3 +82,22 @@ func TestItemKeyPrefersRepoIdentity(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPutVersionFailsOnCorruptStoredTools(t *testing.T) {
+	c := open(t)
+	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
+	key := ItemKey("skill", "x", "", "")
+	files := []File{{Path: "SKILL.md", Mode: 0o644, Content: []byte("x")}}
+	if _, err := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "x", Tools: []string{"Claude"}, Files: files, Origin: Origin{SourceID: src, Path: "/a"}}); err != nil {
+		t.Fatal(err)
+	}
+	c.db.Exec(`UPDATE catalog_items SET tools='not json' WHERE key=?`, key)
+	if _, err := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "x", Tools: []string{"Codex"}, Files: files, Origin: Origin{SourceID: src, Path: "/b"}}); err == nil {
+		t.Fatal("corrupt stored tools must fail PutVersion")
+	}
+	var tools string
+	c.db.QueryRow(`SELECT tools FROM catalog_items WHERE key=?`, key).Scan(&tools)
+	if tools != "not json" {
+		t.Fatalf("tools = %q, want it left untouched", tools)
+	}
+}
