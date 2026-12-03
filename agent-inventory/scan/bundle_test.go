@@ -61,3 +61,80 @@ func TestSnapshotCarriesSkillFilesWithBinaryAsBase64(t *testing.T) {
 		t.Fatalf("SKILL.md missing from files: %v", files)
 	}
 }
+
+func TestSkillFilesFollowsSymlinkedSkillFolder(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "real", "SKILL.md"), "skill")
+	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	files, err := SkillFiles(filepath.Join(root, "linked", "SKILL.md"))
+	if err != nil || len(files) != 1 || files[0].Path != "SKILL.md" {
+		t.Fatalf("files = %+v, err = %v", files, err)
+	}
+}
+
+func TestSkillFilesListsLinksAndSkipsVenv(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "skill")
+	write(t, filepath.Join(dir, "SKILL.md"), "skill")
+	write(t, filepath.Join(dir, ".venv", "bin", "python"), "x")
+	write(t, filepath.Join(dir, "venv", "x"), "x")
+	write(t, filepath.Join(dir, "sub", "inner.md"), "inner")
+	write(t, filepath.Join(root, "outside.mdc"), "rule body")
+	for name, target := range map[string]string{"REF.md": "../outside.mdc", "sublink": "sub", "broken.md": "nowhere"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := SkillFiles(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]BundleFile{}
+	var paths []string
+	for _, f := range files {
+		got[f.Path] = f
+		paths = append(paths, f.Path)
+	}
+	if strings.Join(paths, ",") != "REF.md,SKILL.md,broken.md,sub/inner.md,sublink" {
+		t.Fatalf("paths = %v", paths)
+	}
+	if f := got["REF.md"]; f.Link != "../outside.mdc" || f.Size != 9 || f.Mode != 0o600 {
+		t.Fatalf("file link = %+v", f)
+	}
+	if f := got["sublink"]; f.Link != "sub" || f.Abs != "" || f.Mode != 0 {
+		t.Fatalf("dir link = %+v", f)
+	}
+	if f := got["broken.md"]; f.Link != "nowhere" || f.Error == "" {
+		t.Fatalf("broken link = %+v", f)
+	}
+}
+
+func TestSnapshotReadsSymlinkedFileThroughTheLink(t *testing.T) {
+	home := t.TempDir()
+	skill := filepath.Join(home, ".claude", "skills", "api")
+	write(t, filepath.Join(skill, "SKILL.md"), "skill")
+	write(t, filepath.Join(home, "outside.mdc"), "rule body")
+	if err := os.Symlink("../../../outside.mdc", filepath.Join(skill, "REFERENCE.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(skill, "gone.md")); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Build(Options{Home: home, Config: Config{ClaudeHome: filepath.Join(home, ".claude")}, Content: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]EntryFile{}
+	for _, f := range snap.Items[0].Files {
+		files[f.Path] = f
+	}
+	ref := files["REFERENCE.md"]
+	if ref.Link != "../../../outside.mdc" || ref.Content == nil || *ref.Content != "rule body" || ref.SHA256 != Hash([]byte("rule body")) {
+		t.Fatalf("linked file = %+v", ref)
+	}
+	if g := files["gone.md"]; g.Link != "missing" || g.Error == "" || g.Content != nil {
+		t.Fatalf("broken = %+v", g)
+	}
+}

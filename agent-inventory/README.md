@@ -39,7 +39,7 @@ Honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME`.
 | `plugin`, `builtin` | plugin that ships the skill; tool that bundles it (Codex, claude.ai, Hermes) |
 | `off`, `run_by` | why an item does not load; which tools run a hook script |
 | `sha256`, `content` | hash of the file as on disk, and its content with secrets masked |
-| `files` | for skills: every file in the skill's folder with its path, size, sha256, and text `content` (redacted) or `base64` for binary files |
+| `files` | for skills: every file in the skill's folder with its path, size, sha256, and text `content` (redacted) or `base64` for binary files; a symlink carries its `link` target and the target's content |
 | `redacted` | which secret patterns were masked |
 
 Secrets are masked by pattern (API keys, GitHub and Slack tokens, bearer tokens, private keys, credentials in URLs) and, in config files, by key name (`*token*`, `*secret*`, `*api_key*`, `*password*`). Pattern matching misses secrets with no recognizable shape, and memory files can hold private notes: read the file before sharing it.

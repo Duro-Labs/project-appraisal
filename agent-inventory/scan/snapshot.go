@@ -62,6 +62,7 @@ type EntryFile struct {
 	Path     string   `json:"path"`
 	Size     int64    `json:"size"`
 	Mode     uint32   `json:"mode"`
+	Link     string   `json:"link,omitempty"`
 	SHA256   string   `json:"sha256,omitempty"`
 	Content  *string  `json:"content,omitempty"`
 	Base64   *string  `json:"base64,omitempty"`
@@ -188,7 +189,11 @@ func bundleEntries(skillMD string, content bool) []EntryFile {
 	}
 	out := make([]EntryFile, 0, len(files))
 	for _, f := range files {
-		e := EntryFile{Path: f.Path, Size: f.Size, Mode: f.Mode}
+		e := EntryFile{Path: f.Path, Size: f.Size, Mode: f.Mode, Link: f.Link, Error: f.Error}
+		if f.Abs == "" {
+			out = append(out, e)
+			continue
+		}
 		if f.Size > MaxContent {
 			e.Error = ErrTooLarge.Error()
 			out = append(out, e)
