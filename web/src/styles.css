@@ -26,6 +26,31 @@ main{min-height:calc(100vh - 54px)}
 .numeric{text-align:right}
 .hit{background:var(--sel)}
 @media(max-width:750px){.sessions-layout{grid-template-columns:1fr}.sessions-sidebar{border-right:0;border-bottom:1px solid var(--line);max-height:35vh}.detail-column{padding:16px}}
+.environment-layout{display:grid;grid-template-columns:minmax(150px,18%) minmax(240px,30%) minmax(0,1fr);min-height:calc(100vh - 54px)}
+.workspace-list,.environment-items,.environment-detail{padding:16px;min-width:0;overflow:auto}
+.workspace-list,.environment-items{border-right:1px solid var(--line)}
+.workspace-list{display:flex;flex-direction:column;gap:4px}
+.workspace-list button{border:0;text-align:left;background:transparent;padding:8px}
+.workspace-list button[aria-current="page"],.item-list button[aria-current="true"]{background:var(--sel)}
+.catalog-filters{display:flex;gap:8px;flex-wrap:wrap}
+.catalog-filters label,.compare label{display:grid;gap:4px}
+.item-list section{margin-top:20px}
+.item-list h2{font-size:15px;margin:0 0 6px}
+.item-list button{display:flex;width:100%;gap:4px;flex-direction:column;align-items:flex-start;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:8px}
+.item-list button:disabled{cursor:default;opacity:.7}
+.item-list small{font-size:12px;color:var(--muted)}
+.item-panel h2{margin-top:0}
+.item-panel .version{padding:8px 0;border-bottom:1px solid var(--line)}
+.item-panel ul{padding-left:20px}
+.item-panel li{margin:4px 0;overflow-wrap:anywhere}
+.compare{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.diff-view{width:100%;overflow:auto}
+.diff-view table{table-layout:fixed;min-width:500px}
+.diff-view td:nth-child(1),.diff-view td:nth-child(3){width:3em;color:var(--muted)}
+.diff-view pre{margin:0;padding:3px;background:transparent}
+.op-insert{background:#d9f2dd;color:#14371b}.op-delete{background:#f8dddd;color:#4d1414}.op-replace{background:#fff0c7;color:#40320f}
+@media(max-width:900px){.environment-layout{grid-template-columns:180px minmax(0,1fr)}.environment-detail{grid-column:1/-1;border-top:1px solid var(--line)}.environment-items{border-right:0}}
+@media(max-width:600px){.environment-layout{grid-template-columns:1fr}.workspace-list{border-right:0;border-bottom:1px solid var(--line)}.environment-items{border-right:0}.environment-detail{grid-column:1}}
 .badge{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:6px}
 table{border-collapse:collapse;width:100%;margin:8px 0}
 td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
