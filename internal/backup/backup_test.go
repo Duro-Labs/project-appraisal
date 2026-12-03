@@ -2,6 +2,7 @@ package backup
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,5 +215,149 @@ func TestKeepStoresALinkWithItsRawTargetAndNeverFollowsIt(t *testing.T) {
 	}
 	if body, _ := os.ReadFile(filepath.Join(target, "SKILL.md")); string(body) != "theirs\n" {
 		t.Fatalf("target touched: %q", body)
+	}
+}
+
+func treeHash(t *testing.T, path string) string {
+	t.Helper()
+	h, err := envfs.TreeHash(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestRestoreRefusesWhenAnAbsentPathsParentBecameALink(t *testing.T) {
+	s := newStore(t)
+	home := t.TempDir()
+	skills := filepath.Join(home, "skills")
+	os.MkdirAll(skills, 0o755)
+	path := filepath.Join(skills, "release-notes")
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	if err := run.Keep(path); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(path, 0o755)
+	os.WriteFile(filepath.Join(path, "SKILL.md"), []byte("x\n"), 0o644)
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(home, "other-repo", "skills")
+	os.MkdirAll(filepath.Dir(other), 0o755)
+	if err := os.Rename(skills, other); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(other, skills)
+	want := treeHash(t, other)
+	if _, err := s.Restore(run.ID); err == nil || !strings.Contains(err.Error(), "linked to") {
+		t.Fatalf("restore through a linked parent: %v", err)
+	}
+	if got := treeHash(t, other); got != want {
+		t.Fatal("link target changed")
+	}
+}
+
+func TestRestoreRefusesWhenAKeptFilesGrandparentBecameALink(t *testing.T) {
+	s := newStore(t)
+	home := t.TempDir()
+	file := filepath.Join(home, "a", "b", "SKILL.md")
+	os.MkdirAll(filepath.Dir(file), 0o755)
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	if err := run.Keep(file); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(file, []byte("two\n"), 0o644)
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(home, "other-repo", "a")
+	os.MkdirAll(filepath.Dir(other), 0o755)
+	if err := os.Rename(filepath.Join(home, "a"), other); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(other, filepath.Join(home, "a"))
+	want := treeHash(t, other)
+	if _, err := s.Restore(run.ID); err == nil || !strings.Contains(err.Error(), "linked to") {
+		t.Fatalf("restore through a linked grandparent: %v", err)
+	}
+	if got := treeHash(t, other); got != want {
+		t.Fatal("link target changed")
+	}
+}
+
+func TestRestoreRefusesAPathEditedAfterThePlan(t *testing.T) {
+	s := newStore(t)
+	file := filepath.Join(t.TempDir(), "SKILL.md")
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	run.Keep(file)
+	os.WriteFile(file, []byte("two\n"), 0o644)
+	run.Finish()
+	s.beforeWrites = func() { os.WriteFile(file, []byte("edited meanwhile\n"), 0o644) }
+	if _, err := s.Restore(run.ID); err == nil || !strings.Contains(err.Error(), file) {
+		t.Fatalf("restore over an edit after the plan: %v", err)
+	}
+	if body, _ := os.ReadFile(file); string(body) != "edited meanwhile\n" {
+		t.Fatalf("file changed: %q", body)
+	}
+	if info, _ := s.Get(run.ID); info.RestoredBy != "" {
+		t.Fatalf("claim kept after a refused restore: %+v", info)
+	}
+}
+
+func TestRestoreRefusesCatalogRowsChangedAfterThePlan(t *testing.T) {
+	s := newStore(t)
+	c := s.Catalog
+	src, _ := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
+	ref, _ := c.PutVersion(catalog.NewVersion{Key: "skill:release-notes", Kind: "skill", Name: "release-notes", Files: []catalog.File{{Path: "SKILL.md", Content: []byte("x")}}, Origin: catalog.Origin{SourceID: src, Path: "/x"}})
+	global, _ := c.GlobalWorkspace()
+	snap, _ := c.SnapshotPlacements([]catalog.PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}, nil)
+	run, _ := s.Begin("make_global", nil, snap)
+	id, _ := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "active", VersionID: ref.VersionID}})
+	run.Finish()
+	s.beforeWrites = func() {
+		c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ID: id, ItemID: ref.ItemID, WorkspaceID: global, State: "inactive", VersionID: ref.VersionID}})
+	}
+	if _, err := s.Restore(run.ID); err == nil || !strings.Contains(err.Error(), "catalog rows") {
+		t.Fatalf("restore over a catalog change after the plan: %v", err)
+	}
+	if p, _ := c.Placement(ref.ItemID, global); p.State != "inactive" {
+		t.Fatalf("placement changed by a refused restore: %+v", p)
+	}
+}
+
+func TestSecondRestoreIsRefusedWhileTheFirstHoldsTheClaim(t *testing.T) {
+	s := newStore(t)
+	file := filepath.Join(t.TempDir(), "SKILL.md")
+	os.WriteFile(file, []byte("one\n"), 0o644)
+	run, _ := s.Begin("make_global", nil, catalog.Snapshot{})
+	run.Keep(file)
+	os.WriteFile(file, []byte("two\n"), 0o644)
+	run.Finish()
+	var second error = errors.New("second restore did not run")
+	s.beforeWrites = func() {
+		inner := s
+		inner.beforeWrites = nil
+		_, second = inner.Restore(run.ID)
+	}
+	restoreID, err := s.Restore(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second == nil {
+		t.Fatal("a second restore ran while the first held the claim")
+	}
+	if info, _ := s.Get(run.ID); info.RestoredBy != restoreID {
+		t.Fatalf("run %+v, want restored by %s", info, restoreID)
+	}
+	if body, _ := os.ReadFile(file); string(body) != "one\n" {
+		t.Fatalf("file %q", body)
+	}
+}
+
+func TestGetUnknownRunIsNotFound(t *testing.T) {
+	if _, err := newStore(t).Get("20261203T000000Z-000000"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("unknown run: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,6 +24,8 @@ type Store struct {
 	Root    string
 	Catalog *catalog.Catalog
 	Now     func() time.Time
+
+	beforeWrites func()
 }
 
 type Run struct {
@@ -33,18 +36,25 @@ type Run struct {
 	before    catalog.Snapshot
 	kept      []kept
 	seen      map[string]bool
+	restores  string
+	claim     string
 }
+
+type anchor struct{ dir, real string }
 
 type kept struct {
 	seq    int
 	path   string
 	backup string
 	before envfs.State
+	anchor anchor
 }
 
 type PathState struct {
 	Path, BackupPath string
 	Before, After    envfs.State
+
+	anchor anchor
 }
 
 type RunInfo struct {
@@ -139,6 +149,10 @@ func (r *Run) Keep(path string) error {
 	if err != nil {
 		return err
 	}
+	a, err := anchorOf(path)
+	if err != nil {
+		return err
+	}
 	seq := len(r.kept) + 1
 	backup := ""
 	if st.Type != "absent" {
@@ -147,11 +161,11 @@ func (r *Run) Keep(path string) error {
 			return fmt.Errorf("back up %s: %w", path, err)
 		}
 	}
-	if _, err := r.store.db().Exec(`INSERT INTO catalog_backups(run, seq, path, before_type, backup_path, before_hash) VALUES(?,?,?,?,?,?)`,
-		r.ID, seq, path, st.Type, backup, st.Hash); err != nil {
+	if _, err := r.store.db().Exec(`INSERT INTO catalog_backups(run, seq, path, before_type, backup_path, before_hash, anchor, anchor_real) VALUES(?,?,?,?,?,?,?,?)`,
+		r.ID, seq, path, st.Type, backup, st.Hash, a.dir, a.real); err != nil {
 		return err
 	}
-	r.kept = append(r.kept, kept{seq: seq, path: path, backup: backup, before: st})
+	r.kept = append(r.kept, kept{seq: seq, path: path, backup: backup, before: st, anchor: a})
 	r.seen[path] = true
 	return nil
 }
@@ -197,6 +211,15 @@ func (r *Run) Finish() error {
 	if _, err := tx.Exec(`UPDATE catalog_backup_runs SET db_after=?, finished_at=? WHERE run=?`, string(dbAfter), r.store.now().Unix(), r.ID); err != nil {
 		return err
 	}
+	if r.restores != "" {
+		res, err := tx.Exec(`UPDATE catalog_backup_runs SET restored_by=? WHERE run=? AND restored_by=?`, r.ID, r.restores, r.claim)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return fmt.Errorf("run %s: lost the restore claim", r.restores)
+		}
+	}
 	return tx.Commit()
 }
 
@@ -204,7 +227,7 @@ func (r *Run) Abort() error {
 	var errs []error
 	for i := len(r.kept) - 1; i >= 0; i-- {
 		k := r.kept[i]
-		if err := putBack(k.path, k.before.Type, k.backup); err != nil {
+		if err := putBack(k.path, k.before.Type, k.backup, k.anchor); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -218,7 +241,58 @@ func (r *Run) Abort() error {
 	return err
 }
 
-func putBack(path, beforeType, backup string) error {
+func anchorOf(path string) (anchor, error) {
+	dir := filepath.Dir(path)
+	for {
+		_, err := os.Lstat(dir)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return anchor{}, err
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	return anchor{dir: dir, real: real}, err
+}
+
+func linkedErr(path, target string) error {
+	return fmt.Errorf("%s: linked to %s: take over or unlink first", path, target)
+}
+
+func checkAnchor(path string, a anchor) error {
+	real, err := filepath.EvalSymlinks(a.dir)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if real != a.real {
+		return linkedErr(path, real)
+	}
+	for d := filepath.Dir(path); d != a.dir && strings.HasPrefix(d, a.dir); d = filepath.Dir(d) {
+		info, err := os.Lstat(d)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, _ := os.Readlink(d)
+			return linkedErr(path, target)
+		}
+	}
+	return nil
+}
+
+func putBack(path, beforeType, backup string, a anchor) error {
+	if err := checkAnchor(path, a); err != nil {
+		return err
+	}
 	if beforeType == "absent" {
 		return os.RemoveAll(path)
 	}
@@ -302,7 +376,7 @@ func (s Store) get(id string) (RunInfo, runRow, error) {
 	}
 	info.CreatedAt = time.Unix(created, 0).UTC()
 	info.Finished = finished != 0
-	rows, err := s.db().Query(`SELECT path, backup_path, before_type, before_hash, after_type, after_hash FROM catalog_backups WHERE run=? ORDER BY seq`, id)
+	rows, err := s.db().Query(`SELECT path, backup_path, before_type, before_hash, after_type, after_hash, anchor, anchor_real FROM catalog_backups WHERE run=? ORDER BY seq`, id)
 	if err != nil {
 		return info, row, err
 	}
@@ -310,7 +384,7 @@ func (s Store) get(id string) (RunInfo, runRow, error) {
 	info.Paths = []PathState{}
 	for rows.Next() {
 		var p PathState
-		if err := rows.Scan(&p.Path, &p.BackupPath, &p.Before.Type, &p.Before.Hash, &p.After.Type, &p.After.Hash); err != nil {
+		if err := rows.Scan(&p.Path, &p.BackupPath, &p.Before.Type, &p.Before.Hash, &p.After.Type, &p.After.Hash, &p.anchor.dir, &p.anchor.real); err != nil {
 			return info, row, err
 		}
 		info.Paths = append(info.Paths, p)
@@ -368,7 +442,33 @@ func (s Store) Restore(id string) (string, error) {
 	case len(plan.Conflicts) > 0:
 		return "", fmt.Errorf("run %s: changed since the run: %s", id, strings.Join(plan.Conflicts, ", "))
 	}
-	_, row, err := s.get(id)
+	token, err := newID(s.now())
+	if err != nil {
+		return "", err
+	}
+	claim := "restoring:" + token
+	res, err := s.db().Exec(`UPDATE catalog_backup_runs SET restored_by=? WHERE run=? AND restored_by='' AND finished_at<>0`, claim, id)
+	if err != nil {
+		return "", err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return "", fmt.Errorf("run %s is being restored or was already restored", id)
+	}
+	newRun, err := s.restoreClaimed(id, claim)
+	if err != nil {
+		if _, rerr := s.db().Exec(`UPDATE catalog_backup_runs SET restored_by='' WHERE run=? AND restored_by=?`, id, claim); rerr != nil {
+			return "", errors.Join(err, rerr)
+		}
+		return "", err
+	}
+	return newRun, nil
+}
+
+func (s Store) restoreClaimed(id, claim string) (string, error) {
+	if s.beforeWrites != nil {
+		s.beforeWrites()
+	}
+	old, row, err := s.get(id)
 	if err != nil {
 		return "", err
 	}
@@ -380,10 +480,18 @@ func (s Store) Restore(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	encoded, err := json.Marshal(current)
+	if err != nil {
+		return "", err
+	}
+	if string(encoded) != row.dbAfter {
+		return "", fmt.Errorf("run %s: changed since the run: %s", id, catalogConflict)
+	}
 	run, err := s.Begin("restore", map[string]string{"Run": id}, current)
 	if err != nil {
 		return "", err
 	}
+	run.restores, run.claim = id, claim
 	if err := s.applyRestore(run, old, before); err != nil {
 		if aerr := run.Abort(); aerr != nil {
 			return "", errors.Join(err, aerr)
@@ -398,21 +506,26 @@ func (s Store) applyRestore(run *Run, old RunInfo, before catalog.Snapshot) erro
 		if err := run.Keep(p.Path); err != nil {
 			return err
 		}
+		now := run.kept[len(run.kept)-1].before
+		if now.Type != p.After.Type || now.Hash != p.After.Hash {
+			return fmt.Errorf("run %s: changed since the run: %s", old.ID, p.Path)
+		}
+	}
+	for _, p := range old.Paths {
+		if err := checkAnchor(p.Path, p.anchor); err != nil {
+			return err
+		}
 	}
 	for i := len(old.Paths) - 1; i >= 0; i-- {
 		p := old.Paths[i]
-		if err := putBack(p.Path, p.Before.Type, p.BackupPath); err != nil {
+		if err := putBack(p.Path, p.Before.Type, p.BackupPath, p.anchor); err != nil {
 			return err
 		}
 	}
 	if err := s.Catalog.RestoreSnapshot(before); err != nil {
 		return err
 	}
-	if err := run.Finish(); err != nil {
-		return err
-	}
-	_, err := s.db().Exec(`UPDATE catalog_backup_runs SET restored_by=? WHERE run=?`, run.ID, old.ID)
-	return err
+	return run.Finish()
 }
 
 func typeOf(info os.FileInfo) string {

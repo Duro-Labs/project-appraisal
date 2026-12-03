@@ -78,6 +78,7 @@ CREATE TABLE catalog_backups (
   run TEXT NOT NULL REFERENCES catalog_backup_runs(run), seq INTEGER NOT NULL, path TEXT NOT NULL,
   before_type TEXT NOT NULL CHECK (before_type IN ('file','link','dir','absent')),
   backup_path TEXT NOT NULL DEFAULT '', before_hash TEXT NOT NULL DEFAULT '',
+  anchor TEXT NOT NULL DEFAULT '', anchor_real TEXT NOT NULL DEFAULT '',
   after_type TEXT NOT NULL DEFAULT '', after_hash TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(run, seq), UNIQUE(run, path));
 `
