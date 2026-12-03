@@ -3,13 +3,17 @@ package web
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"appraisal/internal/api"
+	"appraisal/internal/backup"
 	"appraisal/internal/catalog"
+	"appraisal/internal/environment"
+	"appraisal/internal/locations"
 	"appraisal/internal/store"
 )
 
@@ -23,6 +27,10 @@ func TestCatalogRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	skillFile := filepath.Join(t.TempDir(), "a", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skillFile), 0o755); err != nil || os.WriteFile(skillFile, []byte("# A\n"), 0o644) != nil {
+		t.Fatal(err)
+	}
 	src, err := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
 	if err != nil {
 		t.Fatal(err)
@@ -31,14 +39,16 @@ func TestCatalogRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := c.PutVersion(catalog.NewVersion{Key: "skill:a", Kind: "skill", Name: "a", Tools: []string{"Claude"}, Files: []catalog.File{{Path: "SKILL.md", Content: []byte("# A\n")}}, Origin: catalog.Origin{SourceID: src, Path: "/work/a/SKILL.md", Workspace: "global"}})
+	ref, err := c.PutVersion(catalog.NewVersion{Key: "skill:a", Kind: "skill", Name: "a", Tools: []string{"Claude"}, Files: []catalog.File{{Path: "SKILL.md", Content: []byte("# A\n")}}, Origin: catalog.Origin{SourceID: src, Path: skillFile, Workspace: "global"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ReplaceFindings(src, []catalog.Finding{{Path: "/work/a/SKILL.md", WorkspaceID: global, Kind: "skill", Name: "a", ItemID: ref.ItemID, VersionID: ref.VersionID}}); err != nil {
+	if err := c.ReplaceFindings(src, []catalog.Finding{{Path: skillFile, WorkspaceID: global, Kind: "skill", Name: "a", ItemID: ref.ItemID, VersionID: ref.VersionID}}); err != nil {
 		t.Fatal(err)
 	}
-	h := (&Server{Store: st, Threshold: 0.85, Catalog: c}).Handler()
+	home := t.TempDir()
+	env := &environment.Env{Catalog: c, Backups: backup.Store{Root: filepath.Join(t.TempDir(), "backups"), Catalog: c}, Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}, Host: "h"}
+	h := (&Server{Store: st, Threshold: 0.85, Catalog: c, Env: env}).Handler()
 	var workspaces []api.Workspace
 	w := do(t, h, httptest.NewRequest("GET", "/api/workspaces", nil))
 	if err := json.Unmarshal(w.Body.Bytes(), &workspaces); err != nil || w.Code != 200 || len(workspaces) != 1 || !workspaces[0].Global {

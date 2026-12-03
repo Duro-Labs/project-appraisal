@@ -14,6 +14,7 @@ import (
 	"appraisal/internal/api"
 	"appraisal/internal/artifact"
 	"appraisal/internal/catalog"
+	"appraisal/internal/environment"
 	"appraisal/internal/group"
 	"appraisal/internal/model"
 	"appraisal/internal/store"
@@ -33,6 +34,7 @@ type Server struct {
 	Threshold float64
 	Artifacts artifact.Config
 	Catalog   *catalog.Catalog
+	Env       *environment.Env
 
 	CursorUserDirs []string
 }
@@ -49,15 +51,17 @@ func (s *Server) Handler() http.Handler {
 		files.ServeHTTP(w, r)
 	}))
 	mux.HandleFunc("GET /api/groups", s.groups)
-	mux.HandleFunc("GET /api/workspaces", s.withCatalog(s.workspaces))
-	mux.HandleFunc("GET /api/workspaces/{id}/items", s.withCatalog(s.workspaceItems))
+	mux.HandleFunc("GET /api/workspaces", s.withEnv(s.workspaces))
+	mux.HandleFunc("GET /api/workspaces/{id}/items", s.withEnv(s.workspaceItems))
 	mux.HandleFunc("GET /api/catalog/items", s.withCatalog(s.catalogItems))
 	mux.HandleFunc("GET /api/sources", s.withCatalog(s.sources))
-	mux.HandleFunc("GET /api/items/{id}", s.withCatalog(s.item))
+	mux.HandleFunc("GET /api/items/{id}", s.withEnv(s.item))
 	mux.HandleFunc("GET /api/items/{id}/diff", s.withCatalog(s.diff))
 	mux.HandleFunc("GET /api/blobs/{sha}", s.withCatalog(s.blob))
 	mux.HandleFunc("GET /api/session", s.session)
 	mux.HandleFunc("POST /api/decisions", s.decide)
+	mux.HandleFunc("POST /api/actions", s.withEnv(s.actions))
+	mux.HandleFunc("GET /api/backups", s.withEnv(s.backups))
 	mux.HandleFunc("GET /api/artifacts", s.artifacts)
 	mux.HandleFunc("GET /api/artifact", s.artifact)
 	mux.HandleFunc("PUT /api/artifact", s.saveArtifact)
@@ -157,16 +161,23 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
+func sameOriginJSON(w http.ResponseWriter, r *http.Request) bool {
 	if origin := r.Header.Get("Origin"); origin != "" {
 		u, err := url.Parse(origin)
 		if err != nil || u.Host != r.Host {
 			http.Error(w, "cross-origin request refused", http.StatusForbidden)
-			return
+			return false
 		}
 	}
 	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
 		http.Error(w, "send application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
+}
+
+func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
+	if !sameOriginJSON(w, r) {
 		return
 	}
 	var input api.Decision

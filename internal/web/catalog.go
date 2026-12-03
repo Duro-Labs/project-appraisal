@@ -20,6 +20,16 @@ func (s *Server) withCatalog(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) withEnv(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Env == nil {
+			http.Error(w, "environment not open", http.StatusServiceUnavailable)
+			return
+		}
+		next(w, r)
+	}
+}
+
 func idParam(w http.ResponseWriter, raw string) (int64, bool) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
@@ -38,7 +48,7 @@ func catalogError(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.Catalog.Workspaces()
+	rows, err := s.Env.Workspaces()
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -51,7 +61,7 @@ func (s *Server) workspaceItems(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := s.Catalog.WorkspaceItems(id)
+	rows, err := s.Env.WorkspaceItems(id)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -91,7 +101,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	detail, err := s.Catalog.Item(id)
+	detail, err := s.Env.Item(id)
 	if err != nil {
 		catalogError(w, err)
 		return
