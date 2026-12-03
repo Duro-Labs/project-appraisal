@@ -1,0 +1,151 @@
+package catalog
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+)
+
+type File struct {
+	Path    string
+	Mode    uint32
+	Content []byte
+	Link    string
+}
+
+type Origin struct {
+	SourceID                          int64
+	Path, Workspace, Remote, RepoPath string
+}
+
+type NewVersion struct {
+	Key, Kind, Name, Description string
+	Tools                        []string
+	Files                        []File
+	Origin                       Origin
+}
+
+type Ref struct {
+	ItemID, VersionID   int64
+	NewItem, NewVersion bool
+}
+
+type VersionInfo struct {
+	ID      int64
+	Digest  string
+	Origins int
+}
+
+func ItemKey(kind, name, remote, repoPath string) string {
+	if remote != "" && repoPath != "" {
+		return "repo:" + remote + ":" + repoPath
+	}
+	return kind + ":" + name
+}
+
+func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
+	tx, err := c.db.Begin()
+	if err != nil {
+		return Ref{}, err
+	}
+	defer tx.Rollback()
+	var ref Ref
+	if ref.ItemID, ref.NewItem, err = upsertItem(tx, v); err != nil {
+		return Ref{}, err
+	}
+	files := slices.Clone(v.Files)
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	var manifest strings.Builder
+	shas := make([]string, len(files))
+	for i, f := range files {
+		shas[i] = sha(f.Content)
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO catalog_blobs(sha, size, content) VALUES(?,?,?)`, shas[i], len(f.Content), f.Content); err != nil {
+			return Ref{}, err
+		}
+		fmt.Fprintf(&manifest, "%s\x00%o\x00%s\x00%s\n", f.Path, f.Mode, shas[i], f.Link)
+	}
+	digest := sha([]byte(manifest.String()))
+	err = tx.QueryRow(`SELECT id FROM catalog_versions WHERE item_id=? AND digest=?`, ref.ItemID, digest).Scan(&ref.VersionID)
+	if err == sql.ErrNoRows {
+		res, err := tx.Exec(`INSERT INTO catalog_versions(item_id, digest, created_at) VALUES(?,?,?)`, ref.ItemID, digest, time.Now().Unix())
+		if err != nil {
+			return Ref{}, err
+		}
+		ref.VersionID, _ = res.LastInsertId()
+		ref.NewVersion = true
+		for i, f := range files {
+			if _, err := tx.Exec(`INSERT INTO catalog_version_files(version_id, path, mode, blob_sha, link) VALUES(?,?,?,?,?)`, ref.VersionID, f.Path, f.Mode, shas[i], f.Link); err != nil {
+				return Ref{}, err
+			}
+		}
+	} else if err != nil {
+		return Ref{}, err
+	}
+	o := v.Origin
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO catalog_origins(version_id, source_id, path, workspace, remote, repo_path) VALUES(?,?,?,?,?,?)`,
+		ref.VersionID, o.SourceID, o.Path, o.Workspace, o.Remote, o.RepoPath); err != nil {
+		return Ref{}, err
+	}
+	return ref, tx.Commit()
+}
+
+func upsertItem(tx *sql.Tx, v NewVersion) (int64, bool, error) {
+	var id int64
+	var toolsJSON, description string
+	err := tx.QueryRow(`SELECT id, tools, description FROM catalog_items WHERE key=?`, v.Key).Scan(&id, &toolsJSON, &description)
+	var tools []string
+	if err == nil {
+		json.Unmarshal([]byte(toolsJSON), &tools)
+	} else if err != sql.ErrNoRows {
+		return 0, false, err
+	}
+	for _, tool := range v.Tools {
+		if !slices.Contains(tools, tool) {
+			tools = append(tools, tool)
+		}
+	}
+	slices.Sort(tools)
+	if tools == nil {
+		tools = []string{}
+	}
+	merged, _ := json.Marshal(tools)
+	if v.Description != "" {
+		description = v.Description
+	}
+	if err == sql.ErrNoRows {
+		res, err := tx.Exec(`INSERT INTO catalog_items(key, kind, name, description, tools) VALUES(?,?,?,?,?)`, v.Key, v.Kind, v.Name, description, string(merged))
+		if err != nil {
+			return 0, false, err
+		}
+		id, err = res.LastInsertId()
+		return id, true, err
+	}
+	_, err = tx.Exec(`UPDATE catalog_items SET tools=?, description=? WHERE id=?`, string(merged), description, id)
+	return id, false, err
+}
+
+func (c *Catalog) Versions(itemID int64) ([]VersionInfo, error) {
+	rows, err := c.db.Query(`SELECT v.id, v.digest, COUNT(o.version_id) FROM catalog_versions v
+		LEFT JOIN catalog_origins o ON o.version_id = v.id WHERE v.item_id=? GROUP BY v.id ORDER BY v.id`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VersionInfo
+	for rows.Next() {
+		var v VersionInfo
+		if err := rows.Scan(&v.ID, &v.Digest, &v.Origins); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func sha(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }

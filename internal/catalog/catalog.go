@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS catalog_versions (
   created_at INTEGER NOT NULL, UNIQUE(item_id, digest));
 CREATE TABLE IF NOT EXISTS catalog_version_files (
   version_id INTEGER NOT NULL REFERENCES catalog_versions(id), path TEXT NOT NULL, mode INTEGER NOT NULL,
-  blob_sha TEXT NOT NULL REFERENCES catalog_blobs(sha), PRIMARY KEY(version_id, path));
+  blob_sha TEXT NOT NULL REFERENCES catalog_blobs(sha), link TEXT NOT NULL DEFAULT '', PRIMARY KEY(version_id, path));
 CREATE TABLE IF NOT EXISTS catalog_origins (
   version_id INTEGER NOT NULL REFERENCES catalog_versions(id), source_id INTEGER NOT NULL REFERENCES catalog_sources(id),
   path TEXT NOT NULL, workspace TEXT NOT NULL DEFAULT '', remote TEXT NOT NULL DEFAULT '', repo_path TEXT NOT NULL DEFAULT '',
