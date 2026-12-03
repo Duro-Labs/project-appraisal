@@ -62,6 +62,13 @@ func (e *Env) Dissolve(cfg DissolveConfig, req api.ActionRequest) (DissolveRepor
 	defer e.mu.Unlock()
 	out := DissolveReport{Repos: []RepoReport{}}
 	pl := &plan{action: "dissolve-sets", commands: []string{"refresh every set-repo branch in the catalog (database only)"}}
+	for _, repo := range cfg.Repos {
+		if target, ok := e.linkedOnTheWay(repo.Dir); ok {
+			pl.refused = fmt.Sprintf("%s linked to %s: take over or unlink first", repo.Dir, target)
+			out.Result, _ = e.finish(pl, api.ActionRequest{DryRun: true})
+			return out, nil
+		}
+	}
 	var present []ingest.SetRepo
 	for _, repo := range cfg.Repos {
 		info, err := os.Lstat(filepath.Join(repo.Dir, ".git"))
@@ -161,4 +168,18 @@ func (e *Env) Dissolve(cfg DissolveConfig, req api.ActionRequest) (DissolveRepor
 	res, err := e.finish(pl, req)
 	out.Result = res
 	return out, err
+}
+
+func (e *Env) linkedOnTheWay(dir string) (string, bool) {
+	homes := []string{e.Homes.Claude, e.Homes.Codex, e.Homes.Cursor, e.Homes.Agents}
+	for p := dir; p != filepath.Dir(p) && !slices.Contains(homes, p); p = filepath.Dir(p) {
+		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			target, err := filepath.EvalSymlinks(p)
+			if err != nil {
+				target, _ = os.Readlink(p)
+			}
+			return target, true
+		}
+	}
+	return "", false
 }

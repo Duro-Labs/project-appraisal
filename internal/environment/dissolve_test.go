@@ -9,6 +9,7 @@ import (
 
 	"appraisal/internal/api"
 	"appraisal/internal/catalog"
+	"appraisal/internal/ingest"
 )
 
 func commitAll(t *testing.T, dir, message string) {
@@ -113,5 +114,47 @@ func TestUnaccountedSeparatesNoiseFromMissingFiles(t *testing.T) {
 	missing, noise := unaccounted("codex-skills", "all", []string{"a/SKILL.md", "b/SKILL.md", "a/.venv/lib/x.py"}, found)
 	if !slices.Equal(missing, []string{"all:b/SKILL.md"}) || !slices.Equal(noise, []string{"all:a/.venv/lib/x.py"}) {
 		t.Fatalf("missing %v noise %v", missing, noise)
+	}
+}
+
+func TestDissolveRefusesRepoBehindALinkedFolder(t *testing.T) {
+	for _, name := range []string{"skills-folder", "folder-above"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			real := filepath.Join(t.TempDir(), "elsewhere")
+			os.MkdirAll(real, 0o755)
+			var dir string
+			var linked string
+			if name == "skills-folder" {
+				linked = filepath.Join(f.homes.Codex, "skills")
+				dir = real
+			} else {
+				linked = filepath.Join(f.homes.Agents, "nest")
+				dir = filepath.Join(real, "claude-hooks")
+				os.MkdirAll(dir, 0o755)
+			}
+			git(t, dir, "init", "-q", "-b", "all")
+			os.WriteFile(filepath.Join(dir, "README.md"), []byte("# x\n"), 0o644)
+			commitAll(t, dir, "all")
+			os.RemoveAll(linked)
+			if err := os.Symlink(real, linked); err != nil {
+				t.Fatal(err)
+			}
+			repoDir := linked
+			if name == "folder-above" {
+				repoDir = filepath.Join(linked, "claude-hooks")
+			}
+			cfg := DissolveConfig{Repos: []ingest.SetRepo{{Name: "linked-set", Dir: repoDir, Tool: "Claude", Layout: "hooks"}}}
+			want := "linked to " + real + ": take over or unlink first"
+			for _, dry := range []bool{true, false} {
+				res, err := f.env.Dissolve(cfg, api.ActionRequest{DryRun: dry})
+				if err != nil || !strings.Contains(res.Result.Refused, want) || res.Result.Run != "" {
+					t.Fatalf("dry=%v: %+v, %v", dry, res.Result, err)
+				}
+				if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+					t.Fatalf("linked repo's .git touched: %v", err)
+				}
+			}
+		})
 	}
 }
