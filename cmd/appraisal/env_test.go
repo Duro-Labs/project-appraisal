@@ -1,0 +1,84 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"appraisal/internal/locations"
+	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
+)
+
+func TestEnvTakeOverDryRunThenApplyThenRestore(t *testing.T) {
+	home := t.TempDir()
+	skill := filepath.Join(home, ".claude", "skills", "lint-rules", "SKILL.md")
+	os.MkdirAll(filepath.Dir(skill), 0o755)
+	os.WriteFile(skill, []byte("# Lint rules\n"), 0o644)
+	data := filepath.Join(t.TempDir(), "data")
+	homes := locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}
+	table := filepath.Join(t.TempDir(), "locations.json")
+	os.WriteFile(table, []byte(`{"Locations":[{"ID":"claude","Kind":"skill","Scope":"global","Dir":"{claude}/skills","Tools":["Claude","Cursor"],"Confirmed":true}]}`), 0o644)
+	var out bytes.Buffer
+	cat := catalogEnv{Home: home, DataDir: data, Host: "h", CodexHome: homes.Codex, Out: &out,
+		Scan: scan.Config{ClaudeHome: homes.Claude, CodexHome: homes.Codex, CursorHome: homes.Cursor, SharedHome: homes.Agents}}
+	if err := runCatalog([]string{"scan", "--no-sessions", "--no-set-repos"}, cat); err != nil {
+		t.Fatal(err)
+	}
+	env := envEnv{Home: home, DataDir: data, Host: "h", Homes: homes, Out: &out}
+	out.Reset()
+	if err := runEnv([]string{"take-over", "global", "--locations", table}, env); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "DRY RUN") || !strings.Contains(out.String(), "remove_tree  "+filepath.Dir(skill)) {
+		t.Fatalf("dry run output:\n%s", out.String())
+	}
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatal("dry run removed the skill")
+	}
+	out.Reset()
+	if err := runEnv([]string{"take-over", "global", "--locations", table, "--apply"}, env); err != nil {
+		t.Fatal(err)
+	}
+	run := ""
+	for _, line := range strings.Split(out.String(), "\n") {
+		if after, ok := strings.CutPrefix(line, "APPLIED — backup run "); ok {
+			run = after
+		}
+	}
+	if run == "" {
+		t.Fatalf("no run id:\n%s", out.String())
+	}
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatal("apply kept the skill")
+	}
+	out.Reset()
+	if err := runEnv([]string{"backups"}, env); err != nil || !strings.Contains(out.String(), run) {
+		t.Fatalf("backups: %v\n%s", err, out.String())
+	}
+	if err := runEnv([]string{"restore", run, "--apply"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatal("restore did not bring the skill back")
+	}
+	if err := runEnv([]string{"action", "{not json"}, env); err == nil {
+		t.Fatal("bad JSON accepted")
+	}
+}
+
+func TestEnvRefusesAnUnconfirmedTable(t *testing.T) {
+	home := t.TempDir()
+	table := filepath.Join(t.TempDir(), "locations.json")
+	os.WriteFile(table, []byte(`{"Locations":[{"ID":"claude","Kind":"skill","Scope":"global","Dir":"{claude}/skills","Tools":["Claude","Cursor"],"Confirmed":false}]}`), 0o644)
+	var out bytes.Buffer
+	env := envEnv{Home: home, DataDir: filepath.Join(t.TempDir(), "data"), Host: "h", Out: &out,
+		Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}}
+	if err := runEnv([]string{"take-over", "global", "--locations", table}, env); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "not confirmed") {
+		t.Fatalf("output:\n%s", out.String())
+	}
+}

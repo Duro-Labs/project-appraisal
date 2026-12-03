@@ -21,11 +21,14 @@ import (
 	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
-const usage = `usage: appraisal <sweep|status|serve|catalog> [flags]
+const usage = `usage: appraisal <sweep|status|serve|catalog|env> [flags]
   sweep   read new session logs, link and judge them
   status  what was swept, skipped and judged
   serve   review and edit groups at http://127.0.0.1:7790
-  catalog scan | import FILE | status: build the read-only catalog (writes only the database)`
+  catalog scan | import FILE | status: build the read-only catalog (writes only the database)
+  env     workspaces | action JSON | take-over global|ID|PATH | backups | restore RUN | dissolve-sets |
+          probe-locations | probe-finish RUN | loaded-skills: change the tool folders (dry run unless --apply)
+  serve and env take --locations FILE to use another location table`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -43,6 +46,12 @@ func main() {
 		}
 		return
 	}
+	if cmd == "env" {
+		if err := envMain(os.Args[2:], home, dataHome(home, os.Getenv)); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	xdgData := dataHome(home, os.Getenv)
 	data := fs.String("data", filepath.Join(xdgData, "project-appraisal"), "data directory")
@@ -50,6 +59,7 @@ func main() {
 	threshold := fs.Float64("threshold", 0.85, "JEV probability needed to link two sessions")
 	noJudge := fs.Bool("no-judge", false, "sweep: skip JEV calls")
 	maxJudgments := fs.Int("max-judgments", 500, "sweep: JEV call budget for this run")
+	locationsFile := fs.String("locations", "", "serve: location table file (default: the built-in table)")
 	addr := fs.String("addr", "127.0.0.1:7790", "serve: loopback address")
 	fs.Parse(os.Args[2:])
 	if *vault == "" {
@@ -109,13 +119,21 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
+		host, err := os.Hostname()
+		if err != nil {
+			fatal(err)
+		}
+		env, err := newEnv(st, *data, homesFor(home), host, *locationsFile)
+		if err != nil {
+			fatal(err)
+		}
 		srv := &web.Server{Store: st, Threshold: *threshold, Artifacts: artifact.Config{
 			ClaudeHome: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
 			CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
 			CursorHome: filepath.Join(home, ".cursor"),
 			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, xdgData)),
 			SharedHome: filepath.Join(home, ".agents"),
-		}, CursorUserDirs: scan.CursorUserDirs(home), Catalog: cat}
+		}, CursorUserDirs: scan.CursorUserDirs(home), Catalog: cat, Env: env}
 		fmt.Printf("http://%s\n", *addr)
 		if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 			fatal(err)
