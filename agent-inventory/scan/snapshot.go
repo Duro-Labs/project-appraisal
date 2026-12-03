@@ -1,6 +1,8 @@
 package scan
 
 import (
+	"bytes"
+	"encoding/base64"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -9,9 +11,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-const Schema = "agent-inventory/1"
+const Schema = "agent-inventory/2"
 
 type Options struct {
 	Home    string
@@ -52,6 +55,18 @@ type Entry struct {
 	Content  *string           `json:"content,omitempty"`
 	Redacted []string          `json:"redacted,omitempty"`
 	Error    string            `json:"error,omitempty"`
+	Files    []EntryFile       `json:"files,omitempty"`
+}
+
+type EntryFile struct {
+	Path     string   `json:"path"`
+	Size     int64    `json:"size"`
+	Mode     uint32   `json:"mode"`
+	SHA256   string   `json:"sha256,omitempty"`
+	Content  *string  `json:"content,omitempty"`
+	Base64   *string  `json:"base64,omitempty"`
+	Redacted []string `json:"redacted,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
 // Repo identifies a project file across machines: the origin remote without credentials, and the path inside the repo.
@@ -105,6 +120,9 @@ func Build(opts Options) (Snapshot, error) {
 				text, rules := redact(item.Path, string(body))
 				e.Content, e.Redacted = &text, rules
 			}
+		}
+		if item.Kind == "skill" {
+			e.Files = bundleEntries(item.Path, opts.Content)
 		}
 		snap.Items = append(snap.Items, e)
 		snap.Counts[e.Kind]++
@@ -161,4 +179,38 @@ func normalizeRemote(raw string) string {
 		s = m[1] + "/" + m[2]
 	}
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(s, "/"), ".git"))
+}
+
+func bundleEntries(skillMD string, content bool) []EntryFile {
+	files, err := SkillFiles(skillMD)
+	if err != nil {
+		return []EntryFile{{Path: filepath.Base(skillMD), Error: err.Error()}}
+	}
+	out := make([]EntryFile, 0, len(files))
+	for _, f := range files {
+		e := EntryFile{Path: f.Path, Size: f.Size, Mode: f.Mode}
+		if f.Size > MaxContent {
+			e.Error = ErrTooLarge.Error()
+			out = append(out, e)
+			continue
+		}
+		body, err := os.ReadFile(f.Abs)
+		if err != nil {
+			e.Error = err.Error()
+			out = append(out, e)
+			continue
+		}
+		e.SHA256 = Hash(body)
+		if content {
+			if utf8.Valid(body) && !bytes.ContainsRune(body, 0) {
+				text, rules := redact(f.Abs, string(body))
+				e.Content, e.Redacted = &text, rules
+			} else {
+				encoded := base64.StdEncoding.EncodeToString(body)
+				e.Base64 = &encoded
+			}
+		}
+		out = append(out, e)
+	}
+	return out
 }
