@@ -144,9 +144,13 @@ func (e *Env) TakeOver(req api.ActionRequest) (api.ActionResult, error) {
 		if !info.IsDir() {
 			continue
 		}
-		files, _, err := ingest.SkillFiles(skill.Path)
+		files, notes, err := ingest.SkillFiles(skill.Path)
 		if err != nil {
 			pl.warnings = append(pl.warnings, fmt.Sprintf("%s could not be read; left in place: %v", root, err))
+			continue
+		}
+		if len(notes) > 0 || holdsSkippedEntries(root) {
+			pl.warnings = append(pl.warnings, root+" holds files outside the catalog; left in place")
 			continue
 		}
 		if _, err = e.Catalog.VersionByDigest(skill.ItemID, catalog.Digest(files)); err != nil {
@@ -205,6 +209,22 @@ func (e *Env) TakeOver(req api.ActionRequest) (api.ActionResult, error) {
 		return e.Catalog.SetTakeover(catalog.Takeover{WorkspaceID: ws.ID, Kind: "skill", At: time.Now().Unix()})
 	}
 	return e.finish(pl, req)
+}
+
+func holdsSkippedEntries(root string) bool {
+	found := false
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			found = true
+			return fs.SkipAll
+		}
+		if path != root && scan.SkipInBundle(d.Name()) {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 func safeLocation(loc locations.Location, homes locations.Homes, workspace string) error {

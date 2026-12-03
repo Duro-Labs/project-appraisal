@@ -118,3 +118,38 @@ func TestTakeOverProjectReachesEveryWorktree(t *testing.T) {
 		t.Fatalf("hook take-over: %+v", res)
 	}
 }
+
+func TestTakeOverLeavesFoldersHoldingFilesOutsideTheCatalog(t *testing.T) {
+	f := newFixture(t)
+	skills := filepath.Join(f.homes.Claude, "skills")
+	writeSkill(t, filepath.Join(skills, "lint-rules"), "# Lint rules\n")
+	writeSkill(t, filepath.Join(skills, "with-git"), "# With git\n")
+	writeSkill(t, filepath.Join(skills, "with-venv"), "# With venv\n")
+	f.scan()
+	unpushed := filepath.Join(skills, "with-git", ".git", "unpushed")
+	venv := filepath.Join(skills, "with-venv", "sub", ".venv", "lib")
+	for _, p := range []string{unpushed, venv} {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte("work\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res := f.ok(f.env.Do(api.ActionRequest{Action: api.ActionTakeOver, WorkspaceID: f.global}))
+	for name, want := range map[string]bool{"lint-rules": false, "with-git": true, "with-venv": true} {
+		if _, err := os.Lstat(filepath.Join(skills, name)); (err == nil) != want {
+			t.Fatalf("%s present=%v, want %v", name, err == nil, want)
+		}
+	}
+	for _, p := range []string{unpushed, venv} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("%s was removed", p)
+		}
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	for _, name := range []string{"with-git", "with-venv"} {
+		if !strings.Contains(joined, filepath.Join(skills, name)+" holds files outside the catalog; left in place") {
+			t.Fatalf("no warning for %s:\n%s", name, joined)
+		}
+	}
+}
