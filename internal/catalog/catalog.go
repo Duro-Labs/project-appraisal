@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS catalog_origins (
 
 type Catalog struct{ db *sql.DB }
 
+func (c *Catalog) DB() *sql.DB { return c.db }
+
 type Source struct{ Kind, Label, Host, User, Path string }
 
 type Workspace struct{ Path, Remote, Name string }
