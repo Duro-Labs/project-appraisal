@@ -40,7 +40,17 @@ func (e *Env) git(dir string, args ...string) ([]byte, error) {
 	return cmd.Output()
 }
 
+type options struct{ overwriteDrift bool }
+
 func (e *Env) Activate(req api.ActionRequest) (api.ActionResult, error) {
+	return e.activate(req, options{})
+}
+
+func (e *Env) Deactivate(req api.ActionRequest) (api.ActionResult, error) {
+	return e.deactivate(req, options{})
+}
+
+func (e *Env) activate(req api.ActionRequest, opts options) (api.ActionResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if req.Action != api.ActionMakeGlobal && req.Action != api.ActionAddToProject {
@@ -108,14 +118,14 @@ func (e *Env) Activate(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, badRequest("no tools to project for")
 	}
 	p.State = "active"
-	pl, err := e.project(req.Action, item, ws, p, true)
+	pl, err := e.project(req.Action, item, ws, p, true, opts)
 	if err != nil {
 		return api.ActionResult{}, err
 	}
 	return e.finish(pl, req)
 }
 
-func (e *Env) Deactivate(req api.ActionRequest) (api.ActionResult, error) {
+func (e *Env) deactivate(req api.ActionRequest, opts options) (api.ActionResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if req.ItemID == 0 || req.WorkspaceID == 0 {
@@ -137,7 +147,7 @@ func (e *Env) Deactivate(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, err
 	}
 	p.State = "inactive"
-	pl, err := e.project(api.ActionDeactivate, item, ws, p, false)
+	pl, err := e.project(api.ActionDeactivate, item, ws, p, false, opts)
 	if err != nil {
 		return api.ActionResult{}, err
 	}

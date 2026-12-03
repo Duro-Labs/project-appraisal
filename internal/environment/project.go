@@ -68,7 +68,10 @@ func (pr *projector) lstat(path string) (fs.FileInfo, error) {
 }
 
 func validName(name string) bool {
-	return name != "" && !strings.ContainsAny(name, `/\`) && !strings.Contains(name, "..") && !strings.HasPrefix(name, ".")
+	if name == "" || strings.ContainsAny(name, `/\*?[]`) || strings.Contains(name, "..") || strings.ContainsAny(name[:1], ".!#") {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
 func templateOf(l locations.Location) (prefix, rest string) {
@@ -85,10 +88,10 @@ func modeClass(mode uint32) bool { return mode&0o111 != 0 }
 
 func depth(path string) int { return strings.Count(path, string(filepath.Separator)) }
 
-func (e *Env) project(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool) (*plan, error) {
+func (e *Env) project(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool, opts options) (*plan, error) {
 	pr := &projector{
 		e:          e,
-		pl:         &plan{action: action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}},
+		pl:         &plan{action: action, overwriteDrift: opts.overwriteDrift, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}},
 		exists:     map[string]fs.FileInfo{},
 		manifest:   map[string]catalog.Projection{},
 		desired:    map[string]*entry{},
@@ -139,6 +142,10 @@ func (e *Env) project(action string, item catalog.ItemInfo, ws catalog.Workspace
 	}
 	if err := pr.ops(rows); err != nil {
 		return nil, err
+	}
+	if len(pr.refusals) > 0 {
+		pr.pl.refused = strings.Join(pr.refusals, "; ")
+		return pr.pl, nil
 	}
 	excludes, err := pr.excludes(roots, current)
 	if err != nil {
@@ -314,7 +321,7 @@ func (pr *projector) desire(roots []*root) error {
 	return nil
 }
 
-func (pr *projector) manifestBase(row catalog.Projection) string {
+func (pr *projector) manifestBase(row catalog.Projection) (string, bool) {
 	for _, loc := range pr.e.Table.Locations {
 		if loc.ID != row.Location {
 			continue
@@ -322,10 +329,13 @@ func (pr *projector) manifestBase(row catalog.Projection) string {
 		_, rest := templateOf(loc)
 		suffix := string(filepath.Separator) + filepath.Join(rest, pr.itemName)
 		if base, ok := strings.CutSuffix(row.Root, suffix); ok {
-			return base
+			return base, true
 		}
+		pr.refuse("%s is not under location %s", row.Root, row.Location)
+		return "", false
 	}
-	return filepath.Dir(row.Root)
+	pr.refuse("location %s not in the location table", row.Location)
+	return "", false
 }
 
 func (pr *projector) checkManifest(rows []catalog.Projection) error {
@@ -337,7 +347,11 @@ func (pr *projector) checkManifest(rows []catalog.Projection) error {
 		if row.Type == "dir" {
 			target = row.Path
 		}
-		if err := pr.walk(pr.manifestBase(row), target, func(string, fs.FileInfo) {}); err != nil {
+		base, ok := pr.manifestBase(row)
+		if !ok {
+			continue
+		}
+		if err := pr.walk(base, target, func(string, fs.FileInfo) {}); err != nil {
 			return err
 		}
 	}
@@ -401,6 +415,8 @@ func (pr *projector) checkTracked(roots []*root) error {
 	return nil
 }
 
+const driftRefusal = "changed since it was written: adopt or revert the drift first"
+
 func drifted(st envfs.State, typ, sha string, mode uint32, link string) bool {
 	switch typ {
 	case "link":
@@ -430,6 +446,10 @@ func (pr *projector) ops(rows []catalog.Projection) error {
 		}
 		o := op{Kind: "remove", Path: row.Path}
 		if drifted(st, row.Type, row.SHA, row.Mode, row.Link) {
+			if !pr.pl.overwriteDrift {
+				pr.refuse("%s %s", row.Path, driftRefusal)
+				continue
+			}
 			o.Detail = "drifted: backed up"
 		}
 		pr.pl.ops = append(pr.pl.ops, o)
@@ -489,8 +509,13 @@ func (pr *projector) ops(rows []catalog.Projection) error {
 			if d.typ == "file" {
 				o.Kind = "replace"
 			}
-			o.Detail = "unmanaged file"
-			if _, ok := pr.manifest[d.path]; ok {
+			if row, ok := pr.manifest[d.path]; !ok {
+				o.Detail = "unmanaged file"
+			} else if drifted(st, row.Type, row.SHA, row.Mode, row.Link) {
+				if !pr.pl.overwriteDrift {
+					pr.refuse("%s %s", d.path, driftRefusal)
+					continue
+				}
 				o.Detail = "drifted: overwritten, backed up"
 			}
 		}
@@ -562,7 +587,7 @@ func readBlock(file string) ([]string, error) {
 		}
 	}
 	if in {
-		return nil, nil
+		return nil, fmt.Errorf("%s: unterminated managed block: no %q line", file, envfs.BlockEnd)
 	}
 	return []string{}, nil
 }

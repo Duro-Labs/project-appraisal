@@ -24,6 +24,8 @@ type plan struct {
 	workspaces []int64
 	commands   []string
 	commit     func() error
+
+	overwriteDrift bool
 }
 
 func (e *Env) finish(p *plan, req api.ActionRequest) (api.ActionResult, error) {
