@@ -99,6 +99,7 @@ func main() {
 		srv := &web.Server{Store: st, Threshold: *threshold, Artifacts: artifact.Config{
 			ClaudeHome: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
 			CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
+			CursorHome: filepath.Join(home, ".cursor"),
 			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, dataHome)),
 			SharedHome: filepath.Join(home, ".agents"),
 		}}
