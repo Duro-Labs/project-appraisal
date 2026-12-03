@@ -1,8 +1,9 @@
 package web
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
+	"io/fs"
 	"mime"
 	"net"
 	"net/http"
@@ -19,8 +20,11 @@ import (
 	"appraisal/internal/sweep"
 )
 
-//go:embed index.html
-var page []byte
+//go:embed all:dist
+var dist embed.FS
+
+//go:embed legacy.html
+var legacyPage []byte
 
 const maxBody = 64 << 10
 
@@ -35,11 +39,15 @@ type Server struct {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Write(page)
-	})
+	assets, _ := fs.Sub(dist, "dist")
+	index, _ := fs.ReadFile(assets, "index.html")
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { page(w, index) })
+	mux.HandleFunc("GET /legacy", func(w http.ResponseWriter, r *http.Request) { page(w, legacyPage) })
+	files := http.FileServerFS(assets)
+	mux.Handle("GET /assets/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		files.ServeHTTP(w, r)
+	}))
 	mux.HandleFunc("GET /api/groups", s.groups)
 	mux.HandleFunc("GET /api/workspaces", s.withCatalog(s.workspaces))
 	mux.HandleFunc("GET /api/workspaces/{id}/items", s.withCatalog(s.workspaceItems))
@@ -55,6 +63,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/artifact", s.saveArtifact)
 	mux.HandleFunc("DELETE /api/artifact", s.deleteArtifact)
 	return loopbackOnly(mux)
+}
+
+func page(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(body)
 }
 
 func loopbackOnly(next http.Handler) http.Handler {

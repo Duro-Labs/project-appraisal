@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -13,6 +14,21 @@ import (
 	"appraisal/internal/model"
 	"appraisal/internal/store"
 )
+
+func TestLegacyPageAndBuiltAssets(t *testing.T) {
+	h := server(t)
+	if w := do(t, h, httptest.NewRequest("GET", "/legacy", nil)); w.Code != 200 || !strings.Contains(w.Body.String(), `id="tab-sessions"`) {
+		t.Fatalf("legacy: %d", w.Code)
+	}
+	w := do(t, h, httptest.NewRequest("GET", "/", nil))
+	asset := regexp.MustCompile(`/assets/[^" ]+\.js`).FindString(w.Body.String())
+	if asset == "" {
+		t.Fatalf("index has no script: %s", w.Body.String())
+	}
+	if response := do(t, h, httptest.NewRequest("GET", asset, nil)); response.Code != 200 || !strings.Contains(response.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("asset %s: %d", asset, response.Code)
+	}
+}
 
 func server(t *testing.T) http.Handler {
 	t.Helper()
