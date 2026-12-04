@@ -14,12 +14,14 @@ test('add to a project, deactivate, take over and restore', async ({ page }) => 
   await page.goto('/#/environment');
   const workspaces = page.getByRole('navigation', { name: 'Workspaces' });
 
-  await workspaces.getByRole('button', { name: 'Catalog' }).click();
+  const main = page.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('button', { name: 'Catalog' }).click();
   await page.getByRole('button', { name: /release-notes/ }).click();
   await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'example-app' });
   await page.getByRole('button', { name: 'Add to project' }).click();
   await apply(page, 'Add to project', '.claude/skills/release-notes/SKILL.md');
 
+  await main.getByRole('button', { name: 'Environment' }).click();
   await workspaces.getByRole('button', { name: /example-app/ }).click();
   const releaseNotes = page.getByRole('button', { name: /release-notes/ });
   await expect(releaseNotes).toContainText(/(?<!in)active/);

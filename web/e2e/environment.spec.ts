@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('Environment shows workspaces, source states and a version diff', async ({ page }) => {
   await page.goto('/#/environment');
   const workspaces = page.getByRole('navigation', { name: 'Workspaces' });
-  await expect(workspaces.getByRole('button').nth(1)).toContainText('Global');
+  await expect(workspaces.getByRole('button').nth(0)).toContainText('Global');
   await workspaces.getByRole('button', { name: /Global/ }).click();
   const releaseNotes = page.getByRole('button', { name: /release-notes/ });
   await expect(releaseNotes).toContainText('on disk · in catalog');
@@ -18,7 +18,12 @@ test('Environment shows workspaces, source states and a version diff', async ({ 
   await workspaces.getByRole('button', { name: /example-app/ }).click();
   await expect(page.getByRole('button', { name: /scratch/ })).toContainText('not ingested');
   await expect(page.getByRole('button', { name: /AGENTS\.md/ })).toContainText('on disk · in catalog');
-  await workspaces.getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Catalog' }).click();
+  await expect(workspaces).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Search' }).fill('pr-rev');
+  await expect(page.getByRole('button', { name: /pr-review/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /typescript\.mdc/ })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Search' }).fill('');
   await page.getByRole('combobox', { name: 'Tool' }).selectOption('Cursor');
   await expect(page.getByRole('button', { name: /typescript\.mdc/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /CLAUDE\.md/ })).toHaveCount(0);
