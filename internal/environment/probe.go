@@ -289,20 +289,25 @@ func (e *Env) LoadedSkills(cfg ProbeConfig, cursorAnswer []byte) ([]LoadedReport
 	if err != nil {
 		return nil, err
 	}
-	inactive := map[string]bool{}
+	shipped, err := e.Catalog.BuiltinNames("skill")
+	if err != nil {
+		return nil, err
+	}
+	known, active := map[string]bool{}, map[string]bool{}
 	for _, item := range items {
-		active, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: item.ID, WorkspaceID: global, State: "active"})
+		known[item.Name] = true
+		placed, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: item.ID, WorkspaceID: global, State: "active"})
 		if err != nil {
 			return nil, err
 		}
-		if len(active) == 0 {
-			inactive[item.Name] = true
+		if len(placed) > 0 {
+			active[item.Name] = true
 		}
 	}
 	report := func(tool string, names []string) LoadedReport {
 		r := LoadedReport{Tool: tool, Names: names, Unexpected: []string{}}
 		for _, n := range names {
-			if inactive[n] && !slices.Contains(r.Unexpected, n) {
+			if known[n] && !active[n] && !shipped[n] && !slices.Contains(r.Unexpected, n) {
 				r.Unexpected = append(r.Unexpected, n)
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"appraisal/internal/api"
+	"appraisal/internal/catalog"
 	"appraisal/internal/locations"
 )
 
@@ -117,6 +118,36 @@ func TestLoadedSkillsFlagsInactiveCatalogSkills(t *testing.T) {
 	}
 	if !slices.Equal(reports[0].Unexpected, []string{"lint-rules"}) || reports[1].Tool != "Cursor" || !slices.Equal(reports[1].Unexpected, []string{"lint-rules"}) {
 		t.Fatalf("%+v", reports)
+	}
+}
+
+func TestLoadedSkillsIgnoresProjectItemsSharingAnActiveGlobalName(t *testing.T) {
+	f := newFixture(t)
+	global := f.skill("release-notes", releaseNotesFiles()...)
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: global.ItemID, Tools: []string{"Claude"}}))
+	if _, err := f.c.PutVersion(catalog.NewVersion{Key: "repo:example-app:skills/release-notes/SKILL.md", Kind: "skill", Name: "release-notes",
+		Tools: locations.Tools, Files: releaseNotesFiles(), Origin: catalog.Origin{SourceID: f.src, Path: "/work/example-app/release-notes"}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ProbeConfig{Runners: DefaultRunners[:1], Workspace: t.TempDir(),
+		Exec: func(string, []string) ([]byte, error) { return []byte("release-notes\n"), nil }}
+	reports, err := f.env.LoadedSkills(cfg, nil)
+	if err != nil || len(reports) != 1 || len(reports[0].Unexpected) != 0 {
+		t.Fatalf("%+v, %v", reports, err)
+	}
+}
+
+func TestLoadedSkillsIgnoresToolShippedSkills(t *testing.T) {
+	f := newFixture(t)
+	f.skill("lint-rules", releaseNotesFiles()[0])
+	f.skill("release-notes", releaseNotesFiles()...)
+	writeSkill(t, filepath.Join(f.homes.Claude, "skills", "synced", "lint-rules"), "# Shipped by the tool\n")
+	f.scan()
+	cfg := ProbeConfig{Runners: DefaultRunners[:1], Workspace: t.TempDir(),
+		Exec: func(string, []string) ([]byte, error) { return []byte("lint-rules\nrelease-notes\n"), nil }}
+	reports, err := f.env.LoadedSkills(cfg, nil)
+	if err != nil || len(reports) != 1 || !slices.Equal(reports[0].Unexpected, []string{"release-notes"}) {
+		t.Fatalf("%+v, %v", reports, err)
 	}
 }
 

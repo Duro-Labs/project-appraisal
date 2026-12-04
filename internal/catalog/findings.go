@@ -77,3 +77,21 @@ func (c *Catalog) FindingPaths(sourceID int64) (map[string]bool, error) {
 	}
 	return out, rows.Err()
 }
+
+func (c *Catalog) BuiltinNames(kind string) (map[string]bool, error) {
+	rows, err := c.db.Query(`SELECT DISTINCT f.name FROM catalog_findings f JOIN catalog_sources s ON s.id=f.source_id AND s.kind='scan'
+		WHERE f.kind=? AND f.builtin<>''`, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out[name] = true
+	}
+	return out, rows.Err()
+}
