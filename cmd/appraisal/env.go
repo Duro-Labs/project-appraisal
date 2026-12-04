@@ -217,10 +217,7 @@ func runEnv(args []string, env envEnv) error {
 		fmt.Fprintf(w, "wrote %s\n", *outFile)
 	case "update-sources":
 		updates, err := e.UpdateSources(dry)
-		if err != nil {
-			return err
-		}
-		if len(updates) == 0 {
+		if err == nil && len(updates) == 0 {
 			fmt.Fprintln(w, "nothing follows a newer edit location")
 		}
 		for _, u := range updates {
@@ -233,6 +230,9 @@ func runEnv(args []string, env envEnv) error {
 				outcome = u.Result.Run
 			}
 			fmt.Fprintf(w, "%s  %s  %s\n", u.Item, u.Workspace, outcome)
+		}
+		if err != nil {
+			return err
 		}
 	case "loaded-skills":
 		var answer []byte

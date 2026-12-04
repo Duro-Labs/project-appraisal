@@ -34,7 +34,7 @@ export function ActionDialog({ request, onClose }: { request: ActionRequest; onC
   const label = actionLabels[request.Action] ?? request.Action;
   const close = <button onClick={() => onClose(Boolean(applied))}>Close</button>;
   let body;
-  if (applied) body = <><p>Applied · backup {applied.Run}</p>{close}</>;
+  if (applied) body = <><p>{applied.Run ? `Applied · backup ${applied.Run}` : 'Applied'}</p>{close}</>;
   else if (plan?.Refused) body = <><p role="alert">{plan.Refused}</p>{close}</>;
   else if (!plan) body = error ? <><p role="alert">{error}</p>{close}</> : <p className="muted">Checking…</p>;
   else body = <>

@@ -73,7 +73,6 @@ func TestSourceStatusStates(t *testing.T) {
 	if s, _ := f.env.sourceStatus(item); s.State != "missing" {
 		t.Fatalf("no SKILL.md: %+v", s)
 	}
-	_ = api.ActionSetSource
 }
 
 func TestSetSourceRules(t *testing.T) {
@@ -379,5 +378,33 @@ func TestSourceMatchingAnEarlierVersionIsOlder(t *testing.T) {
 	}
 	if p := f.placement(ref.ItemID, f.global); p.VersionID == ref.VersionID {
 		t.Fatal("update-sources moved the placement back")
+	}
+}
+
+func TestUpdateFromSourceOnInactivePlacementListsTheVersionSwitch(t *testing.T) {
+	f, ref, _, _, dir := sourcedGlobal(t)
+	original := string(releaseNotesFiles()[0].Content)
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	upd := api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: ref.ItemID, WorkspaceID: f.global}
+	f.ok(f.env.UpdateFromSource(upd))
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: f.global}))
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), original, 0o644)
+	var digest string
+	versions, _ := f.c.Versions(ref.ItemID)
+	for _, v := range versions {
+		if v.ID == ref.VersionID {
+			digest = v.Digest
+		}
+	}
+	dry := upd
+	dry.DryRun = true
+	res := f.ok(f.env.UpdateFromSource(dry))
+	want := api.Change{Op: "use_version", Detail: "use version " + digest[:8] + " of release-notes in Global"}
+	if len(res.Changes) != 1 || res.Changes[0] != want || len(res.Backups) != 0 {
+		t.Fatalf("changes %+v backups %+v", res.Changes, res.Backups)
+	}
+	f.ok(f.env.UpdateFromSource(upd))
+	if p := f.placement(ref.ItemID, f.global); p.VersionID != ref.VersionID || p.State != "inactive" {
+		t.Fatalf("placement %+v", p)
 	}
 }

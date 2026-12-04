@@ -32,6 +32,8 @@ type plan struct {
 	overwriteDrift bool
 }
 
+var catalogOnly = map[string]bool{"save_version": true, "use_version": true}
+
 func (e *Env) finish(p *plan, req api.ActionRequest) (api.ActionResult, error) {
 	res := api.ActionResult{
 		Action:   p.action,
@@ -48,7 +50,7 @@ func (e *Env) finish(p *plan, req api.ActionRequest) (api.ActionResult, error) {
 	seen := map[string]bool{}
 	for _, o := range p.ops {
 		res.Changes = append(res.Changes, api.Change{Op: o.Kind, Path: o.Path, Detail: o.Detail})
-		if o.Kind != "save_version" && !seen[o.Path] {
+		if !catalogOnly[o.Kind] && !seen[o.Path] {
 			seen[o.Path] = true
 			res.Backups = append(res.Backups, o.Path)
 		}

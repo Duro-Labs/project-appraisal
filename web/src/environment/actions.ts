@@ -4,7 +4,7 @@ export const opLabels: Record<string, string> = {
   mkdir: 'create folder', write: 'write', replace: 'replace', link: 'link', remove: 'remove', rmdir: 'remove folder',
   remove_tree: 'remove folder and contents', exclude: 'update git exclude', save_version: 'save as new version',
   restore: 'restore', copy_in: 'replace link with a copy',
-  set_source: 'set edit location', clear_source: 'clear edit location', follow_source: 'follow edit location',
+  set_source: 'set edit location', clear_source: 'clear edit location', follow_source: 'follow edit location', use_version: 'use version',
 };
 export const actionLabels: Record<string, string> = {
   make_global: 'Make global', add_to_project: 'Add to project', deactivate: 'Deactivate', choose_version: 'Use version',

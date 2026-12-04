@@ -324,6 +324,9 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 	if src.State == "older" {
 		pl.warnings = append(pl.warnings, fmt.Sprintf("moves %s in %s back to an earlier version", item.Name, ws.Name))
 	}
+	if p.State != "active" && src.VersionID != 0 {
+		pl.ops = append(pl.ops, op{Kind: "use_version", Detail: fmt.Sprintf("use version %s of %s in %s", src.Digest[:8], item.Name, ws.Name)})
+	}
 	if src.VersionID == 0 {
 		pl.ops = append([]op{{Kind: "save_version", Path: src.Path, Detail: fmt.Sprintf("save %s as a new version of %s", src.Path, item.Name)}}, pl.ops...)
 	}

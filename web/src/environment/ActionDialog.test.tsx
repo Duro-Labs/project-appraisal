@@ -43,3 +43,12 @@ test('an apply-time refusal disables Apply until another dry run', async () => {
   await userEvent.click(apply);
   expect(action).toHaveBeenCalledTimes(2);
 });
+
+test('an applied action without a backup run says only Applied', async () => {
+  const action = vi.fn().mockResolvedValueOnce(result({ Action: 'set_source', Backups: [], Warnings: [] })).mockResolvedValueOnce(result({ Action: 'set_source', DryRun: false, Run: '' }));
+  render(<ApiContext.Provider value={{ ...stubApi, action }}><ActionDialog request={request('set_source', { ItemID: 3, Path: '/fixture/edit/x' })} onClose={() => {}} /></ApiContext.Provider>);
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(await within(dialog).findByRole('button', { name: 'Apply' }));
+  expect(await within(dialog).findByText('Applied')).toBeInTheDocument();
+  expect(within(dialog).queryByText(/backup/)).toBeNull();
+});
