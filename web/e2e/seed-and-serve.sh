@@ -3,7 +3,8 @@ set -euo pipefail
 port=${1:-7797}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/appraisal-e2e.XXXXXX")
-cleanup() { [[ -n ${server:-} ]] && kill "$server" 2>/dev/null || true; rm -r -- "$tmp"; }
+edit=${E2E_EDIT_DIR:-$tmp/edit}
+cleanup() { [[ -n ${server:-} ]] && kill "$server" 2>/dev/null || true; rm -rf -- "$tmp" "$edit"; }
 trap cleanup EXIT INT TERM
 
 go build -o "$tmp/appraisal" "$repo/cmd/appraisal"
@@ -24,6 +25,9 @@ GIT_CONFIG_GLOBAL=/dev/null g commit -qm all
 GIT_CONFIG_GLOBAL=/dev/null g checkout -q -b blank
 GIT_CONFIG_GLOBAL=/dev/null g rm -rq branch-only
 GIT_CONFIG_GLOBAL=/dev/null g commit -qm blank
+
+mkdir -p "$edit"
+printf -- '---\nname: release-notes\ndescription: Edited in the source folder\n---\n# Release notes\nEdited at the source.\n' > "$edit/SKILL.md"
 
 export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset CLAUDE_CONFIG_DIR CODEX_HOME HERMES_HOME APPRAISAL_VAULT HOARD_VAULT_ROOT TYPESAFE_API_KEY

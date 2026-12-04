@@ -16,8 +16,15 @@ The **Environment** view lists the skills, rules, memories, hooks and plugins fo
     ./appraisal env workspaces
     ./appraisal env action '{"Action":"make_global","ItemID":12}'   # dry run; add --apply to write
     ./appraisal env take-over global                                 # dry run; add --apply to write
+    ./appraisal env update-sources                                   # dry run; add --apply to write
     ./appraisal env backups
     ./appraisal env restore RUN --apply
+
+## Edit locations
+
+An item can have an edit location: a folder you edit directly. Set it from the item panel (`Edit location`, then `Set edit location`) or with `appraisal env action '{"Action":"set_source","ItemID":12,"Path":"/path/to/folder"}'`. The catalog row shows `newer in source` when that folder differs from the catalog version, and a placement shows `Update from source` when it is behind.
+
+`appraisal env update-sources` reviews every placement that is behind its edit location and updates them; add `--apply` to write. Choosing a version for a placement pins it, so it stops following the source. `Follow source` (`follow_source`) unpins it.
 
 Reads `~/.claude/projects` plus any archived copies unpacked to `<data>/archives/claude/<name>/projects` (a session already present live is never replaced by its archived copy), `$CODEX_HOME` (default `~/.codex`) and every Hermes profile `state.db` under `$HERMES_HOME` (default `$XDG_DATA_HOME/hermes` if present, else `~/.hermes`), all read-only. Writes only `$XDG_DATA_HOME/project-appraisal/appraisal.db` (default `~/.local/share/project-appraisal/`).
 
