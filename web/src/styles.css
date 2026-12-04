@@ -65,3 +65,5 @@ pre{white-space:pre-wrap;background:var(--sel);padding:10px;border-radius:4px}
 .placement>h4,.placement>p,.placement>ul,.activate>h3,.activate>fieldset{flex-basis:100%;margin:4px 0}
 .workspace-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .workspace-header h2{margin:0}
+.catalog-layout{display:grid;grid-template-columns:minmax(280px,34%) minmax(0,1fr);min-height:calc(100vh - 54px)}
+@media(max-width:700px){.catalog-layout{grid-template-columns:1fr}.catalog-layout .environment-items{border-right:0}}

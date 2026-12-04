@@ -1,6 +1,6 @@
 import type { WorkspaceItem } from '../api/types';
 
-export type Selection = { kind: 'catalog' } | { kind: 'workspace'; id: number } | { kind: 'backups' };
+export type Selection = { kind: 'workspace'; id: number } | { kind: 'backups' };
 export const kindOrder = ['skill', 'rule', 'memory', 'hook', 'plugin'];
 export function stateLabel(row: Pick<WorkspaceItem, 'State'> & { Builtin?: string }): string {
   switch (row.State) {
