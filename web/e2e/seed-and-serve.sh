@@ -31,6 +31,6 @@ data=$tmp/data
 "$tmp/appraisal" sweep --no-judge --data "$data"
 "$tmp/appraisal" catalog scan --data "$data"
 "$tmp/appraisal" catalog import --data "$data" "$repo/testdata/e2e/teammate.json"
-"$tmp/appraisal" serve --data "$data" --addr "127.0.0.1:$port" &
+"$tmp/appraisal" serve --data "$data" --locations "$repo/testdata/e2e/locations.json" --addr "127.0.0.1:$port" &
 server=$!
 wait "$server"

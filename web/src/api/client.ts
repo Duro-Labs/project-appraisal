@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { CatalogItem, Decision, Diff, Groups, ItemDetail, SessionDetail, Source, Workspace, WorkspaceItem } from './types';
+import type { ActionRequest, ActionResult, BackupRun, CatalogItem, Decision, Diff, Groups, ItemDetail, SessionDetail, Source, Workspace, WorkspaceItem } from './types';
 
 export type CatalogQuery = { kind: string; tool: string; origin: number };
 
@@ -14,6 +14,8 @@ export interface ApiClient {
   item(id: number): Promise<ItemDetail>;
   diff(id: number, a: number, b: number): Promise<Diff>;
   blobText(sha: string): Promise<string>;
+  action(req: ActionRequest): Promise<ActionResult>;
+  backups(): Promise<BackupRun[]>;
 }
 
 async function read<T>(url: string, init?: RequestInit): Promise<T> {
@@ -51,6 +53,12 @@ export const http: ApiClient = {
     if (!response.ok) throw new Error(await response.text());
     return response.text();
   },
+  action: (req) => read<ActionResult>('/api/actions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  }),
+  backups: () => read<BackupRun[]>('/api/backups'),
 };
 
 export const ApiContext = createContext<ApiClient>(http);

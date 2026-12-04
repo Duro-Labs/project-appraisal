@@ -1,13 +1,14 @@
 import type { WorkspaceItem } from '../api/types';
 
-export type Selection = { kind: 'catalog' } | { kind: 'workspace'; id: number };
+export type Selection = { kind: 'catalog' } | { kind: 'workspace'; id: number } | { kind: 'backups' };
 export const kindOrder = ['skill', 'rule', 'memory', 'hook', 'plugin'];
-export function stateLabel(row: WorkspaceItem): string {
+export function stateLabel(row: Pick<WorkspaceItem, 'State'> & { Builtin?: string }): string {
   switch (row.State) {
     case 'unmanaged': return 'on disk · in catalog';
     case 'not_ingested': return 'not ingested';
     case 'builtin': return `built into ${row.Builtin}`;
     case 'found_here': return 'found here';
+    case 'drift': return 'drift · edited on disk';
     default: return row.State;
   }
 }

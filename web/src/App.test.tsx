@@ -9,5 +9,5 @@ test('hash routes switch between Sessions and Environment', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Environment' }));
   expect(window.location.hash).toBe('#/environment');
   expect(screen.getByRole('button', { name: 'Environment' })).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('link', { name: 'Files (legacy)' })).toHaveAttribute('href', '/legacy');
+  expect(screen.queryByRole('link', { name: 'Files (legacy)' })).toBeNull();
 });

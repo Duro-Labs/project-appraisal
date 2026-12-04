@@ -24,7 +24,6 @@ export function App() {
         <button aria-current={route === 'sessions' ? 'page' : undefined} onClick={() => navigate('sessions')}>Sessions</button>
         <button aria-current={route === 'environment' ? 'page' : undefined} onClick={() => navigate('environment')}>Environment</button>
       </nav>
-      <a href="/legacy">Files (legacy)</a>
     </header>
     <main>{route === 'environment' ? <EnvironmentView /> : <SessionsView />}</main>
   </ApiContext.Provider>;

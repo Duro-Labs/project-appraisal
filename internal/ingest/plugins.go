@@ -64,7 +64,7 @@ func pluginFiles(install string) ([]catalog.File, []string) {
 	var notes []string
 	skills, _ := filepath.Glob(filepath.Join(install, "skills", "*", "SKILL.md"))
 	for _, skill := range skills {
-		bundle, bundleNotes, err := skillFiles(skill)
+		bundle, bundleNotes, err := SkillFiles(skill)
 		if err != nil {
 			notes = append(notes, fmt.Sprintf("unreadable: %s: %v", skill, err))
 			continue

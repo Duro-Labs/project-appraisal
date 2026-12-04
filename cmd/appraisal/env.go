@@ -1,0 +1,319 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"appraisal/internal/api"
+	"appraisal/internal/backup"
+	"appraisal/internal/catalog"
+	"appraisal/internal/environment"
+	"appraisal/internal/locations"
+	"appraisal/internal/store"
+)
+
+type envEnv struct {
+	Home, DataDir, Host string
+	Homes               locations.Homes
+	Out                 io.Writer
+	Exec                func(dir string, argv []string) ([]byte, error)
+}
+
+func homesFor(home string) locations.Homes {
+	return locations.Homes{
+		Claude: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
+		Codex:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
+		Cursor: filepath.Join(home, ".cursor"),
+		Agents: filepath.Join(home, ".agents"),
+	}
+}
+
+func newEnv(st *store.Store, dataDir string, homes locations.Homes, host, tablePath string) (*environment.Env, error) {
+	cat, err := catalog.Open(st.DB())
+	if err != nil {
+		return nil, err
+	}
+	var table locations.Table
+	if tablePath == "" {
+		table, err = locations.Default()
+	} else {
+		table, err = locations.Load(tablePath)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &environment.Env{
+		Catalog: cat, Backups: backup.Store{Root: backup.RootFor(dataDir), Catalog: cat},
+		Table: table, Homes: homes, Host: host, HermesSkills: filepath.Join(homes.Agents, "hermes-skills"),
+	}, nil
+}
+
+func envMain(args []string, home, dataHome string) error {
+	host, err := os.Hostname()
+	if err != nil {
+		return err
+	}
+	return runEnv(args, envEnv{Home: home, DataDir: filepath.Join(dataHome, "project-appraisal"), Host: host, Homes: homesFor(home), Out: os.Stdout})
+}
+
+func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) > 0 {
+			pos = append(pos, args[0])
+			args = args[1:]
+		}
+	}
+	return pos, nil
+}
+
+func runEnv(args []string, env envEnv) error {
+	if len(args) == 0 {
+		return fmt.Errorf("env needs a command: workspaces, action, take-over, backups, restore, dissolve-sets, probe-locations, probe-finish or loaded-skills")
+	}
+	if env.Out == nil {
+		env.Out = io.Discard
+	}
+	sub := args[0]
+	fs := flag.NewFlagSet("env "+sub, flag.ContinueOnError)
+	fs.SetOutput(env.Out)
+	data := fs.String("data", env.DataDir, "data directory")
+	table := fs.String("locations", "", "location table file")
+	apply := fs.Bool("apply", false, "apply the change (default is a dry run)")
+	cursorAnswer := fs.String("cursor-answer", "", "file holding Cursor's answer")
+	outFile := fs.String("out", "", "probe-finish: file to write the table to")
+	pos, err := parseInterleaved(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	want := map[string]int{"workspaces": 0, "action": 1, "take-over": 1, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0}
+	n, ok := want[sub]
+	if !ok {
+		return fmt.Errorf("unknown env command %q", sub)
+	}
+	if len(pos) != n {
+		return fmt.Errorf("env %s takes %d argument(s)", sub, n)
+	}
+	st, err := store.Open(filepath.Join(*data, "appraisal.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	e, err := newEnv(st, *data, env.Homes, env.Host, *table)
+	if err != nil {
+		return err
+	}
+	dry := !*apply
+	w := env.Out
+	switch sub {
+	case "workspaces":
+		list, err := e.Workspaces()
+		if err != nil {
+			return err
+		}
+		for _, ws := range list {
+			fmt.Fprintf(w, "%d  %s  %s\n", ws.ID, ws.Name, strings.Join(ws.Paths, ", "))
+			for kind, at := range ws.TakenOver {
+				fmt.Fprintf(w, "  taken over %s %s\n", kind, at.Format(time.RFC3339))
+			}
+		}
+	case "action":
+		var req api.ActionRequest
+		if err := json.Unmarshal([]byte(pos[0]), &req); err != nil {
+			return fmt.Errorf("action JSON: %w", err)
+		}
+		req.DryRun = dry
+		return doAction(e, req, w)
+	case "take-over":
+		id, err := workspaceFor(e, pos[0])
+		if err != nil {
+			return err
+		}
+		return doAction(e, api.ActionRequest{Action: api.ActionTakeOver, Kind: "skill", WorkspaceID: id, DryRun: dry}, w)
+	case "backups":
+		runs, err := e.BackupRuns()
+		if err != nil {
+			return err
+		}
+		for _, r := range runs {
+			state := "finished"
+			if !r.Finished {
+				state = "unfinished"
+			}
+			fmt.Fprintf(w, "%s  %s  %s  %s", r.Run, r.Action, r.CreatedAt.Format(time.RFC3339), state)
+			if r.RestoredBy != "" {
+				fmt.Fprintf(w, "  restored by %s", r.RestoredBy)
+			}
+			fmt.Fprintln(w)
+		}
+	case "restore":
+		return doAction(e, api.ActionRequest{Action: api.ActionRestoreBackup, Run: pos[0], DryRun: dry}, w)
+	case "dissolve-sets":
+		rep, err := e.Dissolve(environment.DefaultDissolve(env.Home, env.Homes.Codex), api.ActionRequest{DryRun: dry})
+		if err != nil {
+			return err
+		}
+		for _, r := range rep.Repos {
+			fmt.Fprintf(w, "%s (%s)\n  current branch: %s\n  branches: %s\n  listed: %d\n  unaccounted: %s\n  noise: %d\n  working tree:\n",
+				r.Name, r.Dir, r.Branch, strings.Join(r.Branches, ", "), r.Listed, strings.Join(r.Unaccounted, ", "), len(r.Noise))
+			for _, line := range r.WorkingTree {
+				fmt.Fprintf(w, "    %s\n", line)
+			}
+		}
+		printResult(w, rep.Result)
+	case "probe-locations":
+		cfg := environment.ProbeConfig{Candidates: environment.DefaultCandidates(), Runners: environment.DefaultRunners, Exec: env.Exec}
+		if dry {
+			cfg.Workspace = filepath.Join(os.TempDir(), environment.ProbePrefix+"*")
+		} else {
+			ws, err := os.MkdirTemp("", environment.ProbePrefix)
+			if err != nil {
+				return err
+			}
+			if out, err := exec.Command("git", "-C", ws, "init", "-q").CombinedOutput(); err != nil {
+				return fmt.Errorf("git init: %w: %s", err, out)
+			}
+			cfg.Workspace = ws
+		}
+		res, state, err := e.ProbeStart(cfg, api.ActionRequest{DryRun: dry})
+		if err != nil {
+			return err
+		}
+		printResult(w, res)
+		if !dry {
+			fmt.Fprintf(w, "probe run %s, workspace %s\n", state.Run, state.Workspace)
+		}
+	case "probe-finish":
+		if *outFile == "" || *cursorAnswer == "" {
+			return fmt.Errorf("probe-finish needs --cursor-answer FILE and --out FILE")
+		}
+		answer, err := os.ReadFile(*cursorAnswer)
+		if err != nil {
+			return err
+		}
+		t, err := e.ProbeFinish(pos[0], answer, time.Now().Format("2006-01-02"))
+		if err != nil {
+			return err
+		}
+		body, err := json.MarshalIndent(t, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(*outFile, append(body, '\n'), 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "wrote %s\n", *outFile)
+	case "loaded-skills":
+		var answer []byte
+		if *cursorAnswer != "" {
+			if answer, err = os.ReadFile(*cursorAnswer); err != nil {
+				return err
+			}
+		}
+		if dry {
+			fmt.Fprintln(w, "DRY RUN — no session started; re-run with --apply")
+			fmt.Fprintln(w, "commands:")
+			for _, r := range environment.DefaultRunners {
+				fmt.Fprintf(w, "  %s\n", strings.ReplaceAll(strings.Join(r.Command, " "), "{prompt}", strconv.Quote(environment.LoadedPrompt)))
+			}
+			return nil
+		}
+		ws, err := os.MkdirTemp("", "appraisal-loaded-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(ws)
+		reports, err := e.LoadedSkills(environment.ProbeConfig{Runners: environment.DefaultRunners, Workspace: ws, Exec: env.Exec}, answer)
+		if err != nil {
+			return err
+		}
+		for _, r := range reports {
+			fmt.Fprintf(w, "%s: %d skills\n", r.Tool, len(r.Names))
+			for _, n := range r.Unexpected {
+				fmt.Fprintf(w, "  unexpected: %s\n", n)
+			}
+		}
+	}
+	return nil
+}
+
+func doAction(e *environment.Env, req api.ActionRequest, w io.Writer) error {
+	res, err := e.Do(req)
+	if err != nil {
+		return err
+	}
+	printResult(w, res)
+	return nil
+}
+
+func workspaceFor(e *environment.Env, arg string) (int64, error) {
+	if arg == "global" {
+		return e.Catalog.GlobalWorkspace()
+	}
+	list, err := e.Workspaces()
+	if err != nil {
+		return 0, err
+	}
+	id, numErr := strconv.ParseInt(arg, 10, 64)
+	clean := filepath.Clean(arg)
+	for _, ws := range list {
+		if numErr == nil && ws.ID == id {
+			return ws.ID, nil
+		}
+		for _, p := range ws.Paths {
+			if filepath.Clean(p) == clean {
+				return ws.ID, nil
+			}
+		}
+	}
+	return 0, fmt.Errorf("no workspace %q; run `appraisal env workspaces`", arg)
+}
+
+func printResult(w io.Writer, res api.ActionResult) {
+	if res.Refused == "" {
+		if res.DryRun {
+			fmt.Fprintln(w, "DRY RUN — nothing changed; re-run with --apply")
+		} else {
+			fmt.Fprintf(w, "APPLIED — backup run %s\n", res.Run)
+		}
+	}
+	if res.Refused != "" {
+		fmt.Fprintf(w, "refused: %s\n", res.Refused)
+	}
+	if len(res.Changes) > 0 {
+		fmt.Fprintln(w, "changes:")
+		for _, c := range res.Changes {
+			fmt.Fprintf(w, "  %s  %s  %s\n", c.Op, c.Path, c.Detail)
+		}
+	}
+	if len(res.Backups) > 0 {
+		fmt.Fprintf(w, "backups (%s):\n", res.BackupDir)
+		for _, b := range res.Backups {
+			fmt.Fprintf(w, "  %s\n", b)
+		}
+	}
+	if len(res.Commands) > 0 {
+		fmt.Fprintln(w, "commands:")
+		for _, c := range res.Commands {
+			fmt.Fprintf(w, "  %s\n", c)
+		}
+	}
+	if len(res.Warnings) > 0 {
+		fmt.Fprintln(w, "warnings:")
+		for _, c := range res.Warnings {
+			fmt.Fprintf(w, "  %s\n", c)
+		}
+	}
+}

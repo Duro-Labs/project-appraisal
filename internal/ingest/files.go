@@ -34,7 +34,7 @@ func diskFile(name, filePath string) (catalog.File, error) {
 	return f, err
 }
 
-func skillFiles(skillMD string) ([]catalog.File, []string, error) {
+func SkillFiles(skillMD string) ([]catalog.File, []string, error) {
 	listed, err := scan.SkillFiles(skillMD)
 	if err != nil && len(listed) == 0 {
 		return nil, nil, err

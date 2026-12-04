@@ -78,6 +78,7 @@ export interface Workspace {
   Global: boolean;
   Paths: string[];
   Counts: { [key: string]: number /* int */};
+  TakenOver: { [key: string]: string};
 }
 export interface WorkspaceItem {
   ItemID: number /* int64 */;
@@ -89,6 +90,8 @@ export interface WorkspaceItem {
   Reason: string;
   Builtin: string;
   Paths: string[];
+  PlacementID: number /* int64 */;
+  VersionID: number /* int64 */;
 }
 export interface CatalogItem {
   ID: number /* int64 */;
@@ -154,6 +157,7 @@ export interface ItemDetail {
   Versions: Version[];
   FoundIn: FoundIn[];
   Bindings: HookBinding[];
+  Placements: Placement[];
 }
 export interface DiffRow {
   Op: string;
@@ -173,4 +177,68 @@ export interface Diff {
   A: number /* int64 */;
   B: number /* int64 */;
   Files: FileDiff[];
+}
+export const ActionMakeGlobal = "make_global";
+export const ActionAddToProject = "add_to_project";
+export const ActionDeactivate = "deactivate";
+export const ActionChooseVersion = "choose_version";
+export const ActionAdoptDrift = "adopt_drift";
+export const ActionRevertDrift = "revert_drift";
+export const ActionTakeOver = "take_over";
+export const ActionRestoreBackup = "restore_backup";
+export interface ActionRequest {
+  Action: string;
+  DryRun: boolean;
+  ItemID: number /* int64 */;
+  WorkspaceID: number /* int64 */;
+  VersionID: number /* int64 */;
+  Tools: string[];
+  Path: string;
+  Kind: string;
+  Run: string;
+}
+export interface Change {
+  Op: string;
+  Path: string;
+  Detail: string;
+}
+export interface ActionResult {
+  Action: string;
+  Refused: string;
+  Run: string;
+  BackupDir: string;
+  DryRun: boolean;
+  Changes: Change[];
+  Warnings: string[];
+  Backups: string[];
+  Commands: string[];
+}
+export interface DriftFile {
+  Path: string;
+  Status: string;
+}
+export interface Placement {
+  ID: number /* int64 */;
+  WorkspaceID: number /* int64 */;
+  VersionID: number /* int64 */;
+  Workspace: string;
+  State: string;
+  Tools: string[];
+  Locations: string[];
+  Paths: string[];
+  Drift: DriftFile[];
+}
+export interface BackupPath {
+  Path: string;
+  Before: string;
+  After: string;
+}
+export interface BackupRun {
+  Run: string;
+  Action: string;
+  Dir: string;
+  RestoredBy: string;
+  CreatedAt: string;
+  Finished: boolean;
+  Paths: BackupPath[];
 }

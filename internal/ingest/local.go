@@ -130,7 +130,7 @@ func (l *local) ingest(item scan.Item) error {
 	var notes []string
 	if item.Kind == "skill" {
 		var err error
-		files, notes, err = skillFiles(item.Path)
+		files, notes, err = SkillFiles(item.Path)
 		if err != nil {
 			return skip("unreadable: " + err.Error())
 		}

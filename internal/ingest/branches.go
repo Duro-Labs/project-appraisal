@@ -196,7 +196,7 @@ func (r *branchRun) skills() error {
 			}
 			skillMD := filepath.Join(target, "SKILL.md")
 			if _, err := os.Stat(skillMD); err == nil {
-				files, notes, err := skillFiles(skillMD)
+				files, notes, err := SkillFiles(skillMD)
 				if err != nil || len(files) == 0 {
 					r.skip(finding, "unreadable: linked skill")
 					continue

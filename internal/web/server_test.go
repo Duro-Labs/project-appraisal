@@ -15,9 +15,9 @@ import (
 	"appraisal/internal/store"
 )
 
-func TestLegacyPageAndBuiltAssets(t *testing.T) {
+func TestLegacyPageGoneAndBuiltAssets(t *testing.T) {
 	h := server(t)
-	if w := do(t, h, httptest.NewRequest("GET", "/legacy", nil)); w.Code != 200 || !strings.Contains(w.Body.String(), `id="tab-sessions"`) {
+	if w := do(t, h, httptest.NewRequest("GET", "/legacy", nil)); w.Code != http.StatusNotFound {
 		t.Fatalf("legacy: %d", w.Code)
 	}
 	w := do(t, h, httptest.NewRequest("GET", "/", nil))

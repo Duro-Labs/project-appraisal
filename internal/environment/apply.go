@@ -1,0 +1,159 @@
+package environment
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"appraisal/internal/api"
+	"appraisal/internal/envfs"
+)
+
+func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.ActionResult, error) {
+	snap, err := e.Catalog.SnapshotPlacements(p.keys, p.workspaces)
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	run, err := e.Backups.Begin(p.action, req, snap)
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	fail := func(err error) (api.ActionResult, error) {
+		if aerr := run.Abort(); aerr != nil {
+			return api.ActionResult{}, errors.Join(err, aerr)
+		}
+		return api.ActionResult{}, err
+	}
+	stops, err := e.stops(p)
+	if err != nil {
+		return fail(err)
+	}
+	for i, o := range p.ops {
+		if err := e.refuseLinked(o, stops); err != nil {
+			return fail(err)
+		}
+		if o.Kind != "save_version" {
+			if err := run.Keep(o.Path); err != nil {
+				return fail(fmt.Errorf("back up %s: %w", o.Path, err))
+			}
+		}
+		if e.opHook != nil {
+			if err := e.opHook(i, o); err != nil {
+				return fail(fmt.Errorf("%s %s: %w", o.Kind, o.Path, err))
+			}
+		}
+		if err := e.refuseLinked(o, stops); err != nil {
+			return fail(err)
+		}
+		warning, err := execute(o)
+		if err != nil {
+			return fail(fmt.Errorf("%s %s: %w", o.Kind, o.Path, err))
+		}
+		if warning != "" {
+			res.Warnings = append(res.Warnings, warning)
+		}
+	}
+	if p.commit != nil {
+		if err := p.commit(); err != nil {
+			return fail(fmt.Errorf("save placement: %w", err))
+		}
+	}
+	if err := run.Finish(); err != nil {
+		return fail(fmt.Errorf("finish backup %s: %w", run.ID, err))
+	}
+	res.Run, res.BackupDir = run.ID, run.Dir
+	return res, nil
+}
+
+var changesPath = map[string]bool{"mkdir": true, "write": true, "replace": true, "link": true, "remove": true, "rmdir": true, "remove_tree": true, "copy_in": true}
+
+func (e *Env) stops(p *plan) ([]string, error) {
+	stops := append([]string{}, p.stops...)
+	ids := append([]int64{}, p.workspaces...)
+	for _, k := range p.keys {
+		ids = append(ids, k.WorkspaceID)
+	}
+	for _, id := range ids {
+		ws, err := e.Catalog.WorkspaceInfo(id)
+		if err != nil {
+			return nil, err
+		}
+		stops = append(stops, ws.Paths...)
+	}
+	return stops, nil
+}
+
+func (e *Env) refuseLinked(o op, stops []string) error {
+	if !changesPath[o.Kind] {
+		return nil
+	}
+	if link, target, ok := e.linkedOnTheWay(filepath.Dir(o.Path), stops...); ok {
+		return fmt.Errorf("%s %s: %s linked to %s: take over or unlink first", o.Kind, o.Path, link, target)
+	}
+	return nil
+}
+
+func execute(o op) (string, error) {
+	switch o.Kind {
+	case "mkdir":
+		return "", os.Mkdir(o.Path, 0o755)
+	case "write", "replace":
+		if err := clearPath(o.Path, true); err != nil {
+			return "", err
+		}
+		return "", envfs.WriteFile(o.Path, o.Content, o.Mode)
+	case "link":
+		if err := clearPath(o.Path, false); err != nil {
+			return "", err
+		}
+		return "", envfs.WriteLink(o.Path, o.Link)
+	case "remove":
+		return "", os.Remove(o.Path)
+	case "rmdir":
+		err := os.Remove(o.Path)
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Sprintf("left %s: it holds files the application did not write", o.Path), nil
+		}
+		return "", err
+	case "remove_tree":
+		return "", os.RemoveAll(o.Path)
+	case "exclude":
+		return "", envfs.SetBlock(o.Path, o.Lines)
+	case "save_version":
+		return "", nil
+	case "copy_in":
+		parent := filepath.Dir(o.Path)
+		copy, err := os.MkdirTemp(parent, "."+filepath.Base(o.Path)+".appraisal-copy-")
+		if err != nil {
+			return "", err
+		}
+		if err := os.Remove(copy); err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(copy)
+		if err := envfs.CopyTree(o.Link, copy); err != nil {
+			return "", err
+		}
+		if err := os.Remove(o.Path); err != nil {
+			return "", err
+		}
+		return "", os.Rename(copy, o.Path)
+	}
+	return "", fmt.Errorf("unknown op %q", o.Kind)
+}
+
+func clearPath(path string, links bool) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.IsDir() || (links && info.Mode()&os.ModeSymlink != 0) {
+		return os.RemoveAll(path)
+	}
+	return nil
+}
