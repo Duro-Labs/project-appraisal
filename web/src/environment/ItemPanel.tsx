@@ -33,7 +33,7 @@ export function ItemPanel({ itemId, workspaces, onChanged }: { itemId: number; w
   if (!detail) return <p className="muted">Loading item…</p>;
   return <article className="item-panel"><h2>{detail.Item.Name}</h2>{detail.Item.Description && <p>{detail.Item.Description}</p>}<p className="muted">{detail.Item.Tools.join(' + ')}</p>{error && <p role="alert">{error}</p>}
     {pending && <ActionDialog request={pending} onClose={closeDialog} />}
-    {detail.Item.Kind === 'skill'
+    {detail.Item.Kind === 'skill' || detail.Item.Kind === 'hook'
       ? <SkillActions detail={detail} workspaces={workspaces} onAction={setPending} />
       : <p className="muted">Actions for {detail.Item.Kind}s arrive in a later phase.</p>}
     <h3>Versions</h3>{detail.Versions.map(v => <section className="version" key={v.ID}><h4>{shortSha(v.Digest)} · {v.CreatedAt.slice(0, 10)}</h4>{v.Notes.map((note, i) => <p key={i}>{note}</p>)}<ul>{v.Origins.map((origin, i) => <li key={i}>{origin.SourceLabel} · {origin.Path}</li>)}</ul><ul>{v.Files.map(file => <li key={file.Path}><button className="text-button" disabled={file.Absent || Boolean(file.Link) || !file.SHA} onClick={() => void open(file.Path, file.SHA)}>{file.Path}</button> <span className="muted">{file.Mode.toString(8)}{file.Link && ` · link → ${file.Link}`}{file.Absent && ' · content not stored'}{file.Redacted.length > 0 && ` · redacted: ${file.Redacted.join(', ')}`}</span></li>)}</ul></section>)}
@@ -55,7 +55,7 @@ function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; wo
   const [source, setSource] = useState(detail.Source);
   useEffect(() => setSource(detail.Source), [ItemID, detail.Source]);
   return <>
-    <section className="edit-location"><label>Edit location<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
+    <section className="edit-location"><label>{detail.Item.Kind === 'hook' ? 'Edit location (script)' : 'Edit location'}<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
       <button onClick={() => onAction(request('set_source', { ItemID, Path: source }))}>Set edit location</button>
       {detail.Source && <button onClick={() => onAction(request('set_source', { ItemID, Path: '' }))}>Clear</button>}
       {detail.Source && (detail.SourceState === 'unreadable'
@@ -66,8 +66,8 @@ function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; wo
     <section className="activate"><h3>Activate</h3>
       <fieldset><legend>Tools</legend>{detail.Item.Tools.map(tool => <label key={tool}><input type="checkbox" checked={tools.includes(tool)} onChange={e => toggle(tool, e.target.checked)} />{tool}</label>)}</fieldset>
       <button disabled={tools.length === 0} onClick={() => onAction(request('make_global', { ItemID, Tools: tools }))}>Make global</button>
-      <label>Project<select value={project} onChange={e => setProject(Number(e.target.value))}>{projects.map(w => <option key={w.ID} value={w.ID}>{w.Name}</option>)}</select></label>
-      <button disabled={tools.length === 0 || !project} onClick={() => onAction(request('add_to_project', { ItemID, WorkspaceID: project, Tools: tools }))}>Add to project</button>
+      {detail.Item.Kind === 'skill' && <><label>Project<select value={project} onChange={e => setProject(Number(e.target.value))}>{projects.map(w => <option key={w.ID} value={w.ID}>{w.Name}</option>)}</select></label>
+      <button disabled={tools.length === 0 || !project} onClick={() => onAction(request('add_to_project', { ItemID, WorkspaceID: project, Tools: tools }))}>Add to project</button></>}
     </section>
   </>;
 }
@@ -78,13 +78,13 @@ function PlacementView({ placement: p, detail, global, onAction }: { placement: 
   const digest = detail.Versions.find(v => v.ID === p.VersionID)?.Digest ?? '';
   return <section aria-label={`Placement in ${p.Workspace}`} className="placement"><h4>{p.Workspace} · {stateLabel(p)} · {shortSha(digest)}</h4>
     <p className="muted">{p.Tools.join(' + ')}</p>
-    <ul>{p.Paths.map(path => <li key={path}>{path}</li>)}{p.Drift.map(d => <li key={d.Path}>Drift: {d.Status} {d.Path}</li>)}</ul>
+    <ul>{p.Paths.map(path => <li key={path}>{path}</li>)}{p.Drift.map((d, i) => <li key={`${d.Path}:${i}`}>Drift: {d.Status}{d.Detail && ` · ${d.Detail}`} {d.Path}</li>)}</ul>
     {!p.Follow && <span className="badge">pinned</span>}
     {p.Behind && <button onClick={() => onAction(request('update_from_source', at))}>Update from source</button>}
     {!p.Follow && <button onClick={() => onAction(request('follow_source', at))}>Follow source</button>}
     {(p.State === 'active' || p.State === 'drift') && <button onClick={() => onAction(request('deactivate', at))}>Deactivate</button>}
     {p.State === 'inactive' && <button onClick={() => onAction(global ? request('make_global', { ItemID: at.ItemID, Tools: p.Tools }) : request('add_to_project', { ...at, Tools: p.Tools }))}>Activate</button>}
     {p.Drift.length > 0 && <><button onClick={() => onAction(request('adopt_drift', at))}>Adopt drift</button><button onClick={() => onAction(request('revert_drift', at))}>Revert drift</button></>}
-    {detail.Versions.length >= 2 && <><label>Version<select value={version} onChange={e => setVersion(Number(e.target.value))}>{detail.Versions.map(v => <option key={v.ID} value={v.ID}>{shortSha(v.Digest)}</option>)}</select></label><button disabled={version === p.VersionID} onClick={() => onAction(request('choose_version', { ...at, VersionID: version }))}>Use version</button></>}
+    {detail.Item.Kind === 'skill' && detail.Versions.length >= 2 && <><label>Version<select value={version} onChange={e => setVersion(Number(e.target.value))}>{detail.Versions.map(v => <option key={v.ID} value={v.ID}>{shortSha(v.Digest)}</option>)}</select></label><button disabled={version === p.VersionID} onClick={() => onAction(request('choose_version', { ...at, VersionID: version }))}>Use version</button></>}
   </section>;
 }
