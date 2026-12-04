@@ -144,3 +144,83 @@ func TestSetSourceRefusesOtherKinds(t *testing.T) {
 		t.Fatalf("rule source: %+v %v", res, err)
 	}
 }
+
+func sourcedGlobal(t *testing.T) (*fixture, catalog.Ref, catalog.Placement, string, string) {
+	f, ref, p, root := activeGlobal(t)
+	dir := filepath.Join(f.home, "edit", "release-notes")
+	writeSkillDir(t, dir, releaseNotesFiles())
+	if err := f.c.SetItemSource(ref.ItemID, dir); err != nil {
+		t.Fatal(err)
+	}
+	return f, ref, p, root, dir
+}
+
+func TestUpdateFromSourceWritesTheEditedVersion(t *testing.T) {
+	f, ref, p, root, dir := sourcedGlobal(t)
+	upd := api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: ref.ItemID, WorkspaceID: f.global}
+	if res, _ := f.env.UpdateFromSource(upd); res.Refused != "already matches its edit location" {
+		t.Fatalf("unchanged source: %+v", res)
+	}
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	dryReq := upd
+	dryReq.DryRun = true
+	dry := f.ok(f.env.UpdateFromSource(dryReq))
+	if dry.Changes[0].Op != "save_version" {
+		t.Fatalf("dry %+v", dry.Changes)
+	}
+	if v, _ := f.c.Versions(ref.ItemID); len(v) != 1 {
+		t.Fatal("dry run saved a version")
+	}
+	res := f.ok(f.env.UpdateFromSource(upd))
+	if res.Run == "" {
+		t.Fatal("no backup run")
+	}
+	got, err := os.ReadFile(filepath.Join(root, "SKILL.md"))
+	if err != nil || string(got) != "# edited in the repo\n" {
+		t.Fatalf("projected SKILL.md %q %v", got, err)
+	}
+	after := f.placement(ref.ItemID, f.global)
+	versions, _ := f.c.Versions(ref.ItemID)
+	if len(versions) != 2 || after.VersionID != versions[1].ID || after.ID != p.ID || !after.Follow {
+		t.Fatalf("versions %+v placement %+v", versions, after)
+	}
+	if d := f.drift(p.ID); len(d) != 0 {
+		t.Fatalf("drift after update: %+v", d)
+	}
+}
+
+func TestUpdateFromSourceRefusesDriftOnDisk(t *testing.T) {
+	f, ref, _, root, dir := sourcedGlobal(t)
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	mustWrite(t, filepath.Join(root, "SKILL.md"), "# edited in the tool folder\n", 0o644)
+	res, err := f.env.UpdateFromSource(api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: ref.ItemID, WorkspaceID: f.global})
+	if err != nil || res.Refused == "" {
+		t.Fatalf("drift not refused: %+v %v", res, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "SKILL.md")); string(got) != "# edited in the tool folder\n" {
+		t.Fatal("refused update overwrote the tool folder")
+	}
+}
+
+func TestUpdateFromSourceOnInactivePlacementWritesNothing(t *testing.T) {
+	f, ref, _, root, dir := sourcedGlobal(t)
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: f.global}))
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	f.ok(f.env.UpdateFromSource(api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: ref.ItemID, WorkspaceID: f.global}))
+	if _, err := os.Lstat(root); err == nil {
+		t.Fatal("inactive update wrote the tool folder")
+	}
+	versions, _ := f.c.Versions(ref.ItemID)
+	if p := f.placement(ref.ItemID, f.global); len(versions) != 2 || p.VersionID != versions[1].ID || p.State != "inactive" {
+		t.Fatalf("inactive placement %+v versions %+v", p, versions)
+	}
+}
+
+func TestUpdateFromSourceRestoresThroughTheBackupRun(t *testing.T) {
+	f, ref, _, root, dir := sourcedGlobal(t)
+	before := tree(t, root)
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	res := f.ok(f.env.UpdateFromSource(api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: ref.ItemID, WorkspaceID: f.global}))
+	f.ok(f.env.Restore(api.ActionRequest{Action: api.ActionRestoreBackup, Run: res.Run}))
+	sameTree(t, "after restore", before, tree(t, root))
+}

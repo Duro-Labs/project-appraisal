@@ -2,6 +2,7 @@ package environment
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -142,5 +143,63 @@ func (e *Env) FollowSource(req api.ActionRequest) (api.ActionResult, error) {
 }
 
 func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) {
-	return api.ActionResult{}, badRequest("update_from_source is not implemented")
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	item, ws, p, err := e.placed(req)
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	src, err := e.sourceStatus(item)
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	switch {
+	case src.State == "":
+		return e.refuse(req, item.Name+" has no edit location")
+	case src.State == "missing":
+		return e.refuse(req, "edit location "+src.Path+" has no SKILL.md")
+	case !behind(src, p):
+		return e.refuse(req, "already matches its edit location")
+	}
+	var pl *plan
+	if p.State != "active" {
+		projections, err := e.Catalog.Projections(p.ID)
+		if err != nil {
+			return api.ActionResult{}, err
+		}
+		excludes, err := e.Catalog.Excludes(p.ID)
+		if err != nil {
+			return api.ActionResult{}, err
+		}
+		pl = &plan{action: req.Action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}, placement: &catalog.PlacementChange{Placement: p, Projections: projections, Excludes: excludes}}
+	} else {
+		pl, err = e.project(req.Action, item, ws, p, true, options{files: src.Files})
+		if err != nil {
+			return api.ActionResult{}, err
+		}
+		if pl.refused != "" {
+			return e.finish(pl, req)
+		}
+	}
+	if src.VersionID == 0 {
+		pl.ops = append([]op{{Kind: "save_version", Path: src.Path, Detail: fmt.Sprintf("save %s as a new version of %s", src.Path, item.Name)}}, pl.ops...)
+	}
+	pl.commit = func() error {
+		versionID := src.VersionID
+		if versionID == 0 {
+			sourceID, err := e.Catalog.AddSource(catalog.Source{Kind: "edit", Label: "edit location", Host: e.Host})
+			if err != nil {
+				return err
+			}
+			ref, err := e.Catalog.PutVersion(catalog.NewVersion{Key: item.Key, Kind: item.Kind, Name: item.Name, Tools: item.Tools, Files: src.Files, Notes: src.Notes, Origin: catalog.Origin{SourceID: sourceID, Path: src.Path, Workspace: ws.Key}})
+			if err != nil {
+				return err
+			}
+			versionID = ref.VersionID
+		}
+		pl.placement.Placement.VersionID = versionID
+		_, err := e.Catalog.SavePlacement(*pl.placement)
+		return err
+	}
+	return e.finish(pl, req)
 }
