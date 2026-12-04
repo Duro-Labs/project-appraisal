@@ -301,7 +301,7 @@ func TestProjectionRefusesALinkAnywhereOnTheWayAndOnDeactivate(t *testing.T) {
 	os.Symlink(elsewhere, root)
 	moved := tree(t, elsewhere)
 	res, err = f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: f.global})
-	if err != nil || !strings.Contains(res.Refused, root+" linked to "+elsewhere) {
+	if err != nil || !strings.Contains(res.Refused, root+" "+driftRefusal) {
 		t.Fatalf("deactivate through link: refused %q, err %v", res.Refused, err)
 	}
 	sameTree(t, "relinked root", moved, tree(t, elsewhere))

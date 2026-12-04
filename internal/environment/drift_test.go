@@ -37,6 +37,25 @@ func TestDeactivatingADriftedFileIsRefused(t *testing.T) {
 	}
 }
 
+func TestDeactivatingAReplacedProjectedFolderIsRefused(t *testing.T) {
+	f := newFixture(t)
+	ref := f.skill("release-notes", releaseNotesFiles()...)
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Claude"}}))
+	dir := filepath.Join(f.homes.Claude, "skills", "release-notes", "scripts")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := tree(t, f.home)
+	res, err := f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: f.global})
+	if err != nil || res.Refused != dir+" "+driftRefusal {
+		t.Fatalf("refusal %q, err %v", res.Refused, err)
+	}
+	sameTree(t, "after refusal", before, tree(t, f.home))
+}
+
 func TestActivatingANewVersionOverADriftedFileIsRefused(t *testing.T) {
 	f := newFixture(t)
 	_, skillMD, edited := f.editedSkill()

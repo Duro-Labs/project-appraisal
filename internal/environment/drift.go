@@ -33,6 +33,13 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 	for _, row := range rows {
 		known[row.Path], roots[row.Root] = true, true
 		if row.Type == "dir" {
+			info, err := os.Lstat(row.Path)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+			if err == nil && !info.IsDir() {
+				out = append(out, api.DriftFile{Path: row.Path, Status: "changed"})
+			}
 			continue
 		}
 		st, err := envfs.Stat(row.Path)
