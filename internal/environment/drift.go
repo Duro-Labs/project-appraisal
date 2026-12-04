@@ -33,6 +33,13 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 	for _, row := range rows {
 		known[row.Path], roots[row.Root] = true, true
 		if row.Type == "dir" {
+			info, err := os.Lstat(row.Path)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+			if err == nil && !info.IsDir() {
+				out = append(out, api.DriftFile{Path: row.Path, Status: "changed"})
+			}
 			continue
 		}
 		st, err := envfs.Stat(row.Path)
@@ -62,8 +69,11 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 				}
 				return nil
 			}
-			if path != root && !d.IsDir() && !known[path] {
+			if path != root && !known[path] {
 				out = append(out, api.DriftFile{Path: path, Status: "added"})
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		})
@@ -179,7 +189,13 @@ func (e *Env) RevertDrift(req api.ActionRequest) (api.ActionResult, error) {
 	var added []op
 	for _, d := range drift {
 		if d.Status == "added" {
-			added = append(added, op{Kind: "remove", Path: d.Path, Detail: "added on disk: backed up"})
+			kind := "remove"
+			if info, err := os.Lstat(d.Path); err == nil && info.IsDir() {
+				kind = "remove_tree"
+			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return api.ActionResult{}, err
+			}
+			added = append(added, op{Kind: kind, Path: d.Path, Detail: "added on disk: backed up"})
 		}
 	}
 	slices.SortFunc(added, func(a, b op) int { return strings.Compare(b.Path, a.Path) })

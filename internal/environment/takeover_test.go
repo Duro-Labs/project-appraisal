@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"appraisal/internal/api"
@@ -151,5 +152,39 @@ func TestTakeOverLeavesFoldersHoldingFilesOutsideTheCatalog(t *testing.T) {
 		if !strings.Contains(joined, filepath.Join(skills, name)+" holds files outside the catalog; left in place") {
 			t.Fatalf("no warning for %s:\n%s", name, joined)
 		}
+	}
+}
+
+func TestTakeOverLeavesFolderHoldingFIFO(t *testing.T) {
+	f := newFixture(t)
+	root := filepath.Join(f.homes.Claude, "skills", "with-pipe")
+	writeSkill(t, root, "# With pipe\n")
+	f.scan()
+	pipe := filepath.Join(root, "messages")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := f.ok(f.env.Do(api.ActionRequest{Action: api.ActionTakeOver, WorkspaceID: f.global}))
+	if _, err := os.Lstat(pipe); err != nil {
+		t.Fatalf("FIFO was removed: %v", err)
+	}
+	if !strings.Contains(strings.Join(res.Warnings, "\n"), root+" holds files outside the catalog; left in place") {
+		t.Fatalf("missing warning: %+v", res.Warnings)
+	}
+}
+
+func TestTakeOverRefusesFileAddedAfterPlanning(t *testing.T) {
+	f := newFixture(t)
+	root := filepath.Join(f.homes.Claude, "skills", "lint-rules")
+	writeSkill(t, root, "# Lint rules\n")
+	f.scan()
+	added := filepath.Join(root, "new.txt")
+	f.env.beforeApply = func() error { return os.WriteFile(added, []byte("mine"), 0o644) }
+	res, err := f.env.TakeOver(api.ActionRequest{Action: api.ActionTakeOver, WorkspaceID: f.global})
+	if err != nil || !strings.Contains(res.Refused, root) {
+		t.Fatalf("refusal %q, err %v", res.Refused, err)
+	}
+	if body, err := os.ReadFile(added); err != nil || string(body) != "mine" {
+		t.Fatalf("added file lost: %q, %v", body, err)
 	}
 }

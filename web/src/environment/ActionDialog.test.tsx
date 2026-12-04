@@ -31,3 +31,15 @@ test('a refusal shows why and offers no Apply', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('not confirmed');
   expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
 });
+
+test('an apply-time refusal disables Apply until another dry run', async () => {
+  const action = vi.fn().mockResolvedValueOnce(result({})).mockResolvedValueOnce(result({ DryRun: false, Refused: 'changed since planning' }));
+  render(<ApiContext.Provider value={{ ...stubApi, action }}><ActionDialog request={request('make_global', { ItemID: 3 })} onClose={() => {}} /></ApiContext.Provider>);
+  const dialog = await screen.findByRole('dialog');
+  const apply = await within(dialog).findByRole('button', { name: 'Apply' });
+  await userEvent.click(apply);
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('changed since planning');
+  expect(apply).toBeDisabled();
+  await userEvent.click(apply);
+  expect(action).toHaveBeenCalledTimes(2);
+});

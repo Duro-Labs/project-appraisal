@@ -130,6 +130,10 @@ func (e *Env) project(action string, item catalog.ItemInfo, ws catalog.Workspace
 	if err := pr.checkManifest(rows); err != nil {
 		return nil, err
 	}
+	if len(pr.refusals) > 0 {
+		pr.pl.refused = strings.Join(pr.refusals, "; ")
+		return pr.pl, nil
+	}
 	if err := pr.checkOwners(); err != nil {
 		return nil, err
 	}
@@ -345,6 +349,16 @@ func (pr *projector) manifestBase(row catalog.Projection) (string, bool) {
 
 func (pr *projector) checkManifest(rows []catalog.Projection) error {
 	for _, row := range rows {
+		if row.Type == "dir" {
+			info, err := pr.lstat(row.Path)
+			if err != nil {
+				return err
+			}
+			if info != nil && !info.IsDir() {
+				pr.refuse("%s %s", row.Path, driftRefusal)
+				return nil
+			}
+		}
 		if _, ok := pr.desired[row.Path]; ok {
 			continue
 		}

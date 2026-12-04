@@ -8,10 +8,27 @@ import (
 	"path/filepath"
 
 	"appraisal/internal/api"
+	"appraisal/internal/catalog"
 	"appraisal/internal/envfs"
+	"appraisal/internal/ingest"
 )
 
 func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.ActionResult, error) {
+	if e.beforeApply != nil {
+		if err := e.beforeApply(); err != nil {
+			return api.ActionResult{}, err
+		}
+	}
+	stops, err := e.stops(p)
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	for _, o := range p.ops {
+		if why := e.removalRefusal(p, o, stops); why != "" {
+			res.Refused = why
+			return res, nil
+		}
+	}
 	snap, err := e.Catalog.SnapshotPlacements(p.keys, p.workspaces)
 	if err != nil {
 		return api.ActionResult{}, err
@@ -26,11 +43,20 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 		}
 		return api.ActionResult{}, err
 	}
-	stops, err := e.stops(p)
-	if err != nil {
-		return fail(err)
-	}
 	for i, o := range p.ops {
+		guarded := o.Kind == "remove_tree" && (p.action == api.ActionTakeOver || p.action == "dissolve-sets")
+		if guarded && e.opHook != nil {
+			if err := e.opHook(i, o); err != nil {
+				return fail(fmt.Errorf("%s %s: %w", o.Kind, o.Path, err))
+			}
+		}
+		if why := e.removalRefusal(p, o, stops); why != "" {
+			if err := run.Abort(); err != nil {
+				return api.ActionResult{}, err
+			}
+			res.Refused = why
+			return res, nil
+		}
 		if err := e.refuseLinked(o, stops); err != nil {
 			return fail(err)
 		}
@@ -39,7 +65,7 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 				return fail(fmt.Errorf("back up %s: %w", o.Path, err))
 			}
 		}
-		if e.opHook != nil {
+		if !guarded && e.opHook != nil {
 			if err := e.opHook(i, o); err != nil {
 				return fail(fmt.Errorf("%s %s: %w", o.Kind, o.Path, err))
 			}
@@ -65,6 +91,33 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 	}
 	res.Run, res.BackupDir = run.ID, run.Dir
 	return res, nil
+}
+
+func (e *Env) removalRefusal(p *plan, o op, stops []string) string {
+	if o.Kind != "remove_tree" {
+		return ""
+	}
+	if p.action != api.ActionTakeOver && p.action != "dissolve-sets" {
+		return ""
+	}
+	if err := e.refuseLinked(o, stops); err != nil {
+		return err.Error()
+	}
+	info, err := os.Lstat(o.Path)
+	if err != nil || !info.IsDir() {
+		return fmt.Sprintf("%s changed since planning; left in place", o.Path)
+	}
+	if p.action == "dissolve-sets" {
+		return ""
+	}
+	if holdsSkippedEntries(o.Path) {
+		return fmt.Sprintf("%s changed since planning; left in place", o.Path)
+	}
+	files, notes, err := ingest.SkillFiles(filepath.Join(o.Path, "SKILL.md"))
+	if err != nil || len(notes) > 0 || catalog.Digest(files) != o.SHA {
+		return fmt.Sprintf("%s changed since planning; left in place", o.Path)
+	}
+	return ""
 }
 
 var changesPath = map[string]bool{"mkdir": true, "write": true, "replace": true, "link": true, "remove": true, "rmdir": true, "remove_tree": true, "copy_in": true}
