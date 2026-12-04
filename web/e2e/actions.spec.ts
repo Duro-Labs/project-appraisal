@@ -32,14 +32,14 @@ test('add to a project, deactivate, take over and restore', async ({ page }) => 
 
   await expect(page.getByRole('button', { name: /lint-rules/ })).toContainText('on disk · in catalog');
   await page.getByRole('button', { name: 'Take over skills' }).click();
-  await apply(page, 'Take over skills', '.claude/skills/lint-rules');
+  await apply(page, 'Take over', '.claude/skills/lint-rules');
   await expect(page.getByRole('button', { name: /lint-rules/ })).toHaveCount(0);
   await expect(page.getByText(/Skills taken over/)).toBeVisible();
 
   await workspaces.getByRole('button', { name: 'Backups' }).click();
   const backups = page.getByRole('table', { name: 'Backups' });
   await expect(backups.getByRole('row')).toHaveCount(4);
-  await backups.getByRole('row', { name: /Take over skills/ }).getByRole('button', { name: 'Restore' }).click();
+  await backups.getByRole('row', { name: /Take over/ }).getByRole('button', { name: 'Restore' }).click();
   await apply(page, 'Restore backup', 'lint-rules');
 
   await workspaces.getByRole('button', { name: /example-app/ }).click();

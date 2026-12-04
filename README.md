@@ -22,9 +22,17 @@ The **Environment** view lists the skills, rules, memories, hooks and plugins fo
 
 ## Edit locations
 
-An item can have an edit location: a folder you edit directly. Set it from the item panel (`Edit location`, then `Set edit location`) or with `appraisal env action '{"Action":"set_source","ItemID":12,"Path":"/path/to/folder"}'`. The catalog row shows `newer in source` when that folder differs from the catalog version, and a placement shows `Update from source` when it is behind.
+An item can have an edit location: a folder you edit directly for a skill, or the script file for a hook. Set it from the item panel (`Edit location`, then `Set edit location`) or with `appraisal env action '{"Action":"set_source","ItemID":12,"Path":"/path/to/folder"}'`. The catalog row shows `newer in source` when that location differs from the catalog version, and a placement shows `Update from source` when it is behind.
 
-`appraisal env update-sources` reviews every placement that is behind its edit location and updates them; add `--apply` to write. Choosing a version for a placement pins it, so it stops following the source. `Follow source` (`follow_source`) unpins it.
+`appraisal env update-sources` reviews every placement that is behind its edit location and updates them; add `--apply` to write. Choosing a skill version for a placement pins it, so it stops following the source. `Follow source` (`follow_source`) unpins it.
+
+## Hooks
+
+Global hook placements manage individual entries in Claude's `settings.json` and Codex's `hooks.json`. Cursor hooks and project hook placements are not supported yet. Ownership is the exact recorded entry bytes, event and matcher; no tag is added to the config. The hook's edit location is its script file, which stays where it is edited. Updating from source saves a script version and changes a config entry only if its command still runs another copy.
+
+`Take over hooks` claims scanned entries in place, so existing hooks keep running during the action. It removes unmanaged entries without a script and refuses entries whose script exists but is absent from the catalog until the next scan. An owned entry can drift as `missing`, `changed`, `reformatted`, `duplicated` or `unreadable`; use Adopt drift to record the current entry or Revert drift to restore the recorded bytes. Codex requires trust again for new or moved hook entries, and the app does not trust them itself.
+
+The CLI equivalent is `appraisal env take-over global --kind hook` for a dry run, or `appraisal env take-over global --kind hook --apply` to write.
 
 Reads `~/.claude/projects` plus any archived copies unpacked to `<data>/archives/claude/<name>/projects` (a session already present live is never replaced by its archived copy), `$CODEX_HOME` (default `~/.codex`) and every Hermes profile `state.db` under `$HERMES_HOME` (default `$XDG_DATA_HOME/hermes` if present, else `~/.hermes`), all read-only. Writes only `$XDG_DATA_HOME/project-appraisal/appraisal.db` (default `~/.local/share/project-appraisal/`).
 
