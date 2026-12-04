@@ -12,6 +12,7 @@ import (
 type Placement struct {
 	ID, ItemID, WorkspaceID, VersionID int64
 	State                              string
+	Follow                             bool
 	Tools                              []string
 	UpdatedAt                          int64
 }
@@ -105,7 +106,7 @@ type querier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-const placementColumns = `id, item_id, workspace_id, version_id, state, tools, updated_at`
+const placementColumns = `id, item_id, workspace_id, version_id, state, tools, updated_at, follow`
 
 func encodeTools(tools []string) (string, error) {
 	sorted := slices.Sorted(slices.Values(tools))
@@ -130,9 +131,11 @@ func decodeTools(encoded string) ([]string, error) {
 func scanPlacement(row interface{ Scan(...any) error }) (Placement, error) {
 	var p Placement
 	var tools string
-	if err := row.Scan(&p.ID, &p.ItemID, &p.WorkspaceID, &p.VersionID, &p.State, &tools, &p.UpdatedAt); err != nil {
+	var follow int
+	if err := row.Scan(&p.ID, &p.ItemID, &p.WorkspaceID, &p.VersionID, &p.State, &tools, &p.UpdatedAt, &follow); err != nil {
 		return p, err
 	}
+	p.Follow = follow != 0
 	var err error
 	p.Tools, err = decodeTools(tools)
 	return p, err
@@ -162,15 +165,15 @@ func (c *Catalog) SavePlacement(ch PlacementChange) (int64, error) {
 	defer tx.Rollback()
 	id := p.ID
 	if id != 0 {
-		_, err = tx.Exec(`INSERT INTO catalog_placements(id, item_id, workspace_id, state, version_id, tools, updated_at) VALUES(?,?,?,?,?,?,?)
+		_, err = tx.Exec(`INSERT INTO catalog_placements(id, item_id, workspace_id, state, version_id, tools, updated_at, follow) VALUES(?,?,?,?,?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET item_id=excluded.item_id, workspace_id=excluded.workspace_id, state=excluded.state,
-			version_id=excluded.version_id, tools=excluded.tools, updated_at=excluded.updated_at`,
-			id, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now)
+			version_id=excluded.version_id, tools=excluded.tools, updated_at=excluded.updated_at, follow=excluded.follow`,
+			id, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now, p.Follow)
 	} else {
-		_, err = tx.Exec(`INSERT INTO catalog_placements(item_id, workspace_id, state, version_id, tools, updated_at) VALUES(?,?,?,?,?,?)
+		_, err = tx.Exec(`INSERT INTO catalog_placements(item_id, workspace_id, state, version_id, tools, updated_at, follow) VALUES(?,?,?,?,?,?,?)
 			ON CONFLICT(item_id, workspace_id) DO UPDATE SET state=excluded.state, version_id=excluded.version_id,
-			tools=excluded.tools, updated_at=excluded.updated_at`,
-			p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now)
+			tools=excluded.tools, updated_at=excluded.updated_at, follow=excluded.follow`,
+			p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now, p.Follow)
 		if err == nil {
 			err = tx.QueryRow(`SELECT id FROM catalog_placements WHERE item_id=? AND workspace_id=?`, p.ItemID, p.WorkspaceID).Scan(&id)
 		}
@@ -447,8 +450,8 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO catalog_placements(id, item_id, workspace_id, state, version_id, tools, updated_at) VALUES(?,?,?,?,?,?,?)`,
-			p.ID, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, p.UpdatedAt); err != nil {
+		if _, err := tx.Exec(`INSERT INTO catalog_placements(id, item_id, workspace_id, state, version_id, tools, updated_at, follow) VALUES(?,?,?,?,?,?,?,?)`,
+			p.ID, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, p.UpdatedAt, p.Follow); err != nil {
 			return err
 		}
 	}

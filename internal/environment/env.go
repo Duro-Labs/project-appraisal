@@ -88,7 +88,9 @@ func (e *Env) activate(req api.ActionRequest, opts options) (api.ActionResult, e
 		}
 	}
 	p, err := e.Catalog.Placement(item.ID, ws.ID)
-	if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+	if errors.Is(err, catalog.ErrNotFound) {
+		p.Follow = true
+	} else if err != nil {
 		return api.ActionResult{}, err
 	}
 	p.ItemID, p.WorkspaceID = item.ID, ws.ID

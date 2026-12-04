@@ -11,7 +11,7 @@ type migration struct {
 	sql     string
 }
 
-var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}}
+var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}}
 
 const schemaV2 = `
 ALTER TABLE catalog_sources ADD COLUMN counts TEXT NOT NULL DEFAULT '{}';
@@ -46,6 +46,12 @@ CREATE TABLE catalog_hook_bindings (
   tool TEXT NOT NULL, workspace TEXT NOT NULL, config TEXT NOT NULL, event TEXT NOT NULL,
   matcher TEXT NOT NULL DEFAULT '', entry TEXT NOT NULL,
   PRIMARY KEY(item_id, source_id, tool, workspace, config, event, matcher, entry));
+`
+
+const schemaV4 = `
+CREATE TABLE catalog_item_sources (
+  item_id INTEGER PRIMARY KEY REFERENCES catalog_items(id), path TEXT NOT NULL, set_at INTEGER NOT NULL);
+ALTER TABLE catalog_placements ADD COLUMN follow INTEGER NOT NULL DEFAULT 1;
 `
 
 const schemaV3 = `
