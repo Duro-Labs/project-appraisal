@@ -218,7 +218,7 @@ func holdsSkippedEntries(root string) bool {
 			found = true
 			return fs.SkipAll
 		}
-		if path != root && scan.SkipInBundle(d.Name()) {
+		if path != root && (scan.SkipInBundle(d.Name()) || d.Type()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice|fs.ModeIrregular) != 0) {
 			found = true
 			return fs.SkipAll
 		}
