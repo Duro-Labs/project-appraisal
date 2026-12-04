@@ -13,6 +13,7 @@ type op struct {
 	Link    string
 	Lines   []string
 	Detail  string
+	SHA     string
 }
 
 type plan struct {

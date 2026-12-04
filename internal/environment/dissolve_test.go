@@ -158,3 +158,24 @@ func TestDissolveRefusesRepoBehindALinkedFolder(t *testing.T) {
 		})
 	}
 }
+
+func TestDissolveRefusesGitFolderReplacedByLinkAfterPlanning(t *testing.T) {
+	f := newFixture(t)
+	setRepos(t, f)
+	repo := filepath.Join(f.homes.Codex, "skills")
+	gitDir := filepath.Join(repo, ".git")
+	moved := filepath.Join(t.TempDir(), "history")
+	f.env.beforeApply = func() error {
+		if err := os.Rename(gitDir, moved); err != nil {
+			return err
+		}
+		return os.Symlink(moved, gitDir)
+	}
+	res, err := f.env.Dissolve(DefaultDissolve(f.home, f.homes.Codex), api.ActionRequest{})
+	if err != nil || !strings.Contains(res.Result.Refused, gitDir) {
+		t.Fatalf("refusal %q, err %v", res.Result.Refused, err)
+	}
+	if _, err := os.Stat(filepath.Join(moved, "HEAD")); err != nil {
+		t.Fatalf("history changed: %v", err)
+	}
+}

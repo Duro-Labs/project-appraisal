@@ -160,7 +160,7 @@ func (e *Env) TakeOver(req api.ActionRequest) (api.ActionResult, error) {
 			pl.warnings = append(pl.warnings, fmt.Sprintf("%s changed since the last scan; left in place (re-run appraisal catalog scan)", root))
 			continue
 		}
-		pl.ops = append(pl.ops, op{Kind: "remove_tree", Path: root, Detail: "in catalog as " + skill.Name})
+		pl.ops = append(pl.ops, op{Kind: "remove_tree", Path: root, Detail: "in catalog as " + skill.Name, SHA: catalog.Digest(files)})
 		removed[root] = true
 	}
 	for _, folder := range folders {

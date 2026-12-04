@@ -172,3 +172,19 @@ func TestTakeOverLeavesFolderHoldingFIFO(t *testing.T) {
 		t.Fatalf("missing warning: %+v", res.Warnings)
 	}
 }
+
+func TestTakeOverRefusesFileAddedAfterPlanning(t *testing.T) {
+	f := newFixture(t)
+	root := filepath.Join(f.homes.Claude, "skills", "lint-rules")
+	writeSkill(t, root, "# Lint rules\n")
+	f.scan()
+	added := filepath.Join(root, "new.txt")
+	f.env.beforeApply = func() error { return os.WriteFile(added, []byte("mine"), 0o644) }
+	res, err := f.env.TakeOver(api.ActionRequest{Action: api.ActionTakeOver, WorkspaceID: f.global})
+	if err != nil || !strings.Contains(res.Refused, root) {
+		t.Fatalf("refusal %q, err %v", res.Refused, err)
+	}
+	if body, err := os.ReadFile(added); err != nil || string(body) != "mine" {
+		t.Fatalf("added file lost: %q, %v", body, err)
+	}
+}

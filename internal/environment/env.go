@@ -25,6 +25,7 @@ type Env struct {
 	HermesSkills string
 	mu           sync.Mutex
 	opHook       func(i int, o op) error
+	beforeApply  func() error
 }
 
 func badRequest(format string, args ...any) error {
