@@ -12,7 +12,7 @@ import (
 type Placement struct {
 	ID, ItemID, WorkspaceID, VersionID int64
 	State                              string
-	Follow                             bool
+	Pinned                             bool `json:",omitempty"`
 	Tools                              []string
 	UpdatedAt                          int64
 }
@@ -135,7 +135,7 @@ func scanPlacement(row interface{ Scan(...any) error }) (Placement, error) {
 	if err := row.Scan(&p.ID, &p.ItemID, &p.WorkspaceID, &p.VersionID, &p.State, &tools, &p.UpdatedAt, &follow); err != nil {
 		return p, err
 	}
-	p.Follow = follow != 0
+	p.Pinned = follow == 0
 	var err error
 	p.Tools, err = decodeTools(tools)
 	return p, err
@@ -168,12 +168,12 @@ func (c *Catalog) SavePlacement(ch PlacementChange) (int64, error) {
 		_, err = tx.Exec(`INSERT INTO catalog_placements(id, item_id, workspace_id, state, version_id, tools, updated_at, follow) VALUES(?,?,?,?,?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET item_id=excluded.item_id, workspace_id=excluded.workspace_id, state=excluded.state,
 			version_id=excluded.version_id, tools=excluded.tools, updated_at=excluded.updated_at, follow=excluded.follow`,
-			id, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now, p.Follow)
+			id, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now, !p.Pinned)
 	} else {
 		_, err = tx.Exec(`INSERT INTO catalog_placements(item_id, workspace_id, state, version_id, tools, updated_at, follow) VALUES(?,?,?,?,?,?,?)
 			ON CONFLICT(item_id, workspace_id) DO UPDATE SET state=excluded.state, version_id=excluded.version_id,
 			tools=excluded.tools, updated_at=excluded.updated_at, follow=excluded.follow`,
-			p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now, p.Follow)
+			p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, now, !p.Pinned)
 		if err == nil {
 			err = tx.QueryRow(`SELECT id FROM catalog_placements WHERE item_id=? AND workspace_id=?`, p.ItemID, p.WorkspaceID).Scan(&id)
 		}
@@ -451,7 +451,7 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO catalog_placements(id, item_id, workspace_id, state, version_id, tools, updated_at, follow) VALUES(?,?,?,?,?,?,?,?)`,
-			p.ID, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, p.UpdatedAt, p.Follow); err != nil {
+			p.ID, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, p.UpdatedAt, !p.Pinned); err != nil {
 			return err
 		}
 	}

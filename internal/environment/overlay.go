@@ -180,7 +180,7 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 		if state == "active" && len(drift) > 0 {
 			state = "drift"
 		}
-		detail.Placements = append(detail.Placements, api.Placement{ID: p.ID, WorkspaceID: ws.ID, VersionID: p.VersionID, Workspace: ws.Name, State: state, Tools: p.Tools, Locations: locations, Paths: roots, Drift: drift, Follow: p.Follow, Behind: behind(src, p)})
+		detail.Placements = append(detail.Placements, api.Placement{ID: p.ID, WorkspaceID: ws.ID, VersionID: p.VersionID, Workspace: ws.Name, State: state, Tools: p.Tools, Locations: locations, Paths: roots, Drift: drift, Follow: !p.Pinned, Behind: behind(src, p)})
 	}
 	detail.FoundIn = []api.FoundIn{}
 	workspaces, err := e.Catalog.Workspaces()

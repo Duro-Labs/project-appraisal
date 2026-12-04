@@ -153,7 +153,7 @@ func (e *Env) ChooseVersion(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, err
 	}
 	p.VersionID = req.VersionID
-	p.Follow = false
+	p.Pinned = true
 	if p.State != "active" {
 		pl := &plan{action: req.Action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}}
 		pl.commit = func() error { _, err := e.Catalog.SavePlacement(catalog.PlacementChange{Placement: p}); return err }

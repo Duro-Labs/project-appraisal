@@ -111,7 +111,7 @@ func TestChooseVersionPinsAndFollowSourceUnpins(t *testing.T) {
 	f, ref, p, _ := activeGlobal(t)
 	v2 := f.skill("release-notes", plainSkill("# v2\n")...)
 	f.ok(f.env.ChooseVersion(api.ActionRequest{Action: api.ActionChooseVersion, ItemID: ref.ItemID, WorkspaceID: f.global, VersionID: v2.VersionID}))
-	if f.placement(ref.ItemID, f.global).Follow {
+	if !f.placement(ref.ItemID, f.global).Pinned {
 		t.Fatal("choose_version left the placement following")
 	}
 	before, err := f.c.Projections(p.ID)
@@ -120,7 +120,7 @@ func TestChooseVersionPinsAndFollowSourceUnpins(t *testing.T) {
 	}
 	f.ok(f.env.FollowSource(api.ActionRequest{Action: api.ActionFollowSource, ItemID: ref.ItemID, WorkspaceID: f.global}))
 	after := f.placement(ref.ItemID, f.global)
-	if !after.Follow || after.VersionID != v2.VersionID {
+	if after.Pinned || after.VersionID != v2.VersionID {
 		t.Fatalf("follow_source: %+v", after)
 	}
 	rows, err := f.c.Projections(p.ID)
@@ -181,7 +181,7 @@ func TestUpdateFromSourceWritesTheEditedVersion(t *testing.T) {
 	}
 	after := f.placement(ref.ItemID, f.global)
 	versions, _ := f.c.Versions(ref.ItemID)
-	if len(versions) != 2 || after.VersionID != versions[1].ID || after.ID != p.ID || !after.Follow {
+	if len(versions) != 2 || after.VersionID != versions[1].ID || after.ID != p.ID || after.Pinned {
 		t.Fatalf("versions %+v placement %+v", versions, after)
 	}
 	if d := f.drift(p.ID); len(d) != 0 {
@@ -257,7 +257,7 @@ func TestUpdateSourcesSkipsPinnedPlacements(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := f.placement(other.ItemID, f.global)
-	pinned.Follow = false
+	pinned.Pinned = true
 	rows, _ := f.c.Projections(pinned.ID)
 	if _, err := f.c.SavePlacement(catalog.PlacementChange{Placement: pinned, Projections: rows}); err != nil {
 		t.Fatal(err)

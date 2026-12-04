@@ -68,26 +68,26 @@ func TestPlacementFollowDefaultsOnAndRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := c.SavePlacement(PlacementChange{Placement: Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "inactive", VersionID: ref.VersionID, Follow: true}})
+	id, err := c.SavePlacement(PlacementChange{Placement: Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "inactive", VersionID: ref.VersionID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p, err := c.PlacementByID(id)
-	if err != nil || !p.Follow {
+	if err != nil || p.Pinned {
 		t.Fatalf("follow not saved: %+v %v", p, err)
 	}
 	snap, err := c.SnapshotPlacements([]PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Follow = false
+	p.Pinned = true
 	if _, err := c.SavePlacement(PlacementChange{Placement: p}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.RestoreSnapshot(snap); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := c.PlacementByID(id); !p.Follow {
+	if p, _ := c.PlacementByID(id); p.Pinned {
 		t.Fatal("restore lost follow")
 	}
 	app, err := c.PutWorkspace(Workspace{Path: "/fixture/app", Name: "app"})

@@ -96,7 +96,7 @@ func (e *Env) CatalogItems(filter catalog.ItemFilter) ([]api.CatalogItem, error)
 			if err != nil {
 				return nil, err
 			}
-			it.Placements = append(it.Placements, api.PlacementSummary{WorkspaceID: ws.ID, Workspace: ws.Name, State: p.State, Follow: p.Follow, Behind: behind(src, p)})
+			it.Placements = append(it.Placements, api.PlacementSummary{WorkspaceID: ws.ID, Workspace: ws.Name, State: p.State, Follow: !p.Pinned, Behind: behind(src, p)})
 		}
 	}
 	return items, nil
@@ -117,7 +117,7 @@ func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
 		}
 		sources := map[int64]sourceRead{}
 		for _, p := range placements {
-			if !p.Follow {
+			if p.Pinned {
 				continue
 			}
 			item, err := e.Catalog.ItemInfo(p.ItemID)
@@ -222,7 +222,7 @@ func (e *Env) FollowSource(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, err
 	}
 	res := newResult(req)
-	if p.Follow {
+	if !p.Pinned {
 		res.Refused = "already follows its edit location"
 		return res, nil
 	}
@@ -238,7 +238,7 @@ func (e *Env) FollowSource(req api.ActionRequest) (api.ActionResult, error) {
 	if err != nil {
 		return api.ActionResult{}, err
 	}
-	p.Follow = true
+	p.Pinned = false
 	_, err = e.Catalog.SavePlacement(catalog.PlacementChange{Placement: p, Projections: projections, Excludes: excludes})
 	return res, err
 }
