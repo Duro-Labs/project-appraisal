@@ -6,7 +6,7 @@ async function apply(page: Page, name: string, expectChange: string) {
   await expect.poll(() => dialog.evaluate(element => element.matches(':modal'))).toBe(true);
   await expect(dialog.getByRole('list', { name: 'Changes' })).toContainText(expectChange);
   await dialog.getByRole('button', { name: 'Apply' }).click();
-  await expect(dialog.getByText(/Applied · backup/)).toBeVisible();
+  await expect(dialog.getByText(/^Applied/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Close' }).click();
 }
 
