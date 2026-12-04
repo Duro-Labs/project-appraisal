@@ -315,3 +315,38 @@ func TestUnreadableEditLocationIsReportedPerItem(t *testing.T) {
 		t.Fatalf("update-sources %+v %v", bulk, err)
 	}
 }
+
+func TestSymlinkedEditLocationReadsThroughTheLink(t *testing.T) {
+	f, ref, _, _, dir := sourcedGlobal(t)
+	link := filepath.Join(f.home, "edit", "release-notes-link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: link}))
+	if got, _ := f.c.ItemSource(ref.ItemID); got != link {
+		t.Fatalf("stored source %q, want the link the user gave", got)
+	}
+	item, _ := f.c.ItemInfo(ref.ItemID)
+	if s, err := f.env.sourceStatus(item); err != nil || s.State != "same" || s.Path != link {
+		t.Fatalf("unchanged through link: %+v %v", s, err)
+	}
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	if s, err := f.env.sourceStatus(item); err != nil || s.State != "newer" {
+		t.Fatalf("edited through link: %+v %v", s, err)
+	}
+}
+
+func TestSetSourceRefusesALinkToAProjectedCopy(t *testing.T) {
+	f, ref, _, root := activeGlobal(t)
+	link := filepath.Join(f.home, "edit", "projected-link")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: link, DryRun: true})
+	if err != nil || !strings.HasSuffix(res.Refused, "is a projected copy; point at the folder you edit") {
+		t.Fatalf("link to projected root: %+v %v", res, err)
+	}
+}

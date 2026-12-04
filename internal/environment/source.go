@@ -37,7 +37,7 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 	if err != nil {
 		return out, err
 	}
-	files, notes, err := readRoot(path, previous)
+	files, notes, err := readSourceRoot(path, previous)
 	if errors.Is(err, errSkillGone) || errors.Is(err, fs.ErrNotExist) {
 		out.State = "missing"
 		return out, nil
@@ -59,6 +59,14 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 		out.State = "same"
 	}
 	return out, nil
+}
+
+func readSourceRoot(path string, previous []catalog.File) ([]catalog.File, []string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return readRoot(resolved, previous)
 }
 
 func behind(src sourceRead, p catalog.Placement) bool {
@@ -196,7 +204,7 @@ func (e *Env) SetSource(req api.ActionRequest) (api.ActionResult, error) {
 			return api.ActionResult{}, badRequest("edit location must be an absolute path")
 		}
 		path = filepath.Clean(path)
-		projected, err := e.Catalog.UnderProjection(path)
+		projected, err := e.underProjection(path)
 		if err != nil {
 			return api.ActionResult{}, err
 		}
@@ -214,6 +222,18 @@ func (e *Env) SetSource(req api.ActionRequest) (api.ActionResult, error) {
 		return res, nil
 	}
 	return res, e.Catalog.SetItemSource(item.ID, path)
+}
+
+func (e *Env) underProjection(path string) (bool, error) {
+	projected, err := e.Catalog.UnderProjection(path)
+	if projected || err != nil {
+		return projected, err
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved == path {
+		return false, nil
+	}
+	return e.Catalog.UnderProjection(resolved)
 }
 
 func (e *Env) FollowSource(req api.ActionRequest) (api.ActionResult, error) {
