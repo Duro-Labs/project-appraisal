@@ -25,6 +25,13 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 	if p.State != "active" {
 		return out, nil
 	}
+	item, err := e.Catalog.ItemInfo(p.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	if item.Kind == "hook" {
+		return e.hookDrift(p)
+	}
 	rows, err := e.Catalog.Projections(p.ID)
 	if err != nil {
 		return nil, err
@@ -82,10 +89,6 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 		}
 	}
 	ws, err := e.Catalog.WorkspaceInfo(p.WorkspaceID)
-	if err != nil {
-		return nil, err
-	}
-	item, err := e.Catalog.ItemInfo(p.ItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +178,9 @@ func (e *Env) RevertDrift(req api.ActionRequest) (api.ActionResult, error) {
 	}
 	if p.State != "active" {
 		return api.ActionResult{}, badRequest("placement is inactive")
+	}
+	if item.Kind == "hook" {
+		return e.revertHookDrift(req, item, ws, p)
 	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {
@@ -290,6 +296,9 @@ func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 	}
 	if p.State != "active" {
 		return api.ActionResult{}, badRequest("placement is inactive")
+	}
+	if item.Kind == "hook" {
+		return e.adoptHookDrift(req, item, ws, p)
 	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {
