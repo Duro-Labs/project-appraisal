@@ -72,6 +72,11 @@ func List(cfg Config) ([]Item, error) {
 		if info.Size() > MaxContent {
 			item.Error = ErrTooLarge.Error()
 			item.Editable, item.Deletable = false, false
+			if hash, err := HashFile(path); err == nil {
+				item.Hash = hash
+			} else {
+				item.Error = err.Error()
+			}
 			items[canonical] = item
 			return
 		}
@@ -106,7 +111,7 @@ func List(cfg Config) ([]Item, error) {
 			if kind == "memory" && filepath.Ext(name) != ".md" {
 				continue
 			}
-			if kind == "hook" && !hookFile(name) {
+			if kind == "hook" && !HookFile(name) {
 				continue
 			}
 			if kind == "rule" && filepath.Ext(name) != ".md" && filepath.Ext(name) != ".rules" {
@@ -200,22 +205,22 @@ func List(cfg Config) ([]Item, error) {
 		}
 		skipSkills = nil
 	}
-	for _, p := range installedPlugins(cfg.ClaudeHome) {
+	for _, p := range InstalledPlugins(cfg.ClaudeHome) {
 		scope := scopeGlobal
-		if p.projectPath != "" && p.scope != "user" {
-			scope = p.projectPath
+		if p.ProjectPath != "" && p.Scope != "user" {
+			scope = p.ProjectPath
 		}
-		name, _, _ := strings.Cut(p.key, "@")
-		for _, skill := range glob(filepath.Join(p.installPath, "skills", "*", "SKILL.md")) {
+		name, _, _ := strings.Cut(p.Key, "@")
+		for _, skill := range glob(filepath.Join(p.InstallPath, "skills", "*", "SKILL.md")) {
 			add(skill, "skill", "Claude", scope, false, false)
 			canonical, err := filepath.EvalSymlinks(skill)
 			if err != nil {
 				continue
 			}
 			if item, ok := items[canonical]; ok && item.Kind == "skill" {
-				item.Name, item.Plugin = name+":"+filepath.Base(filepath.Dir(skill)), p.key
-				if !p.enabled {
-					item.Off = "plugin " + p.key + " is not enabled"
+				item.Name, item.Plugin = name+":"+filepath.Base(filepath.Dir(skill)), p.Key
+				if !p.Enabled {
+					item.Off = "plugin " + p.Key + " is not enabled"
 				}
 				items[canonical] = item
 			}
@@ -301,20 +306,20 @@ func List(cfg Config) ([]Item, error) {
 				markEmptyHookConfig(items, config, len(commands) == 0, source.configs[0])
 			}
 		}
-		for _, script := range commandScripts(commands) {
+		for _, script := range CommandScripts(commands) {
 			if !slices.Contains(runBy[script], source.tool) {
 				runBy[script] = append(runBy[script], source.tool)
 			}
 		}
 	}
 	for script, tools := range runBy {
-		if _, listed := items[script]; listed || !hookFile(filepath.Base(script)) {
+		if _, listed := items[script]; listed || !HookFile(filepath.Base(script)) {
 			continue
 		}
 		add(script, "hook", tools[0], scopeGlobal, true, false)
 	}
 	for canonical, item := range items {
-		if item.Kind != "hook" || !item.Global || !hookFile(item.Name) {
+		if item.Kind != "hook" || !item.Global || !HookFile(item.Name) {
 			continue
 		}
 		item.RunBy = runBy[canonical]
@@ -424,20 +429,24 @@ func cursorHookCommands(path string) []string {
 	var commands []string
 	for _, specs := range config.Hooks {
 		for _, spec := range specs {
-			fields := strings.Fields(spec.Command)
-			for i, field := range fields {
-				if strings.Contains(field, "/") && !filepath.IsAbs(field) && !strings.HasPrefix(field, "~") && !strings.HasPrefix(field, "$") {
-					fields[i] = filepath.Join(base, field)
-				}
-			}
-			commands = append(commands, strings.Join(fields, " "))
+			commands = append(commands, resolveCursorCommand(base, spec.Command))
 		}
 	}
 	return commands
 }
 
-// commandScripts resolves the absolute script paths named anywhere in hook commands.
-func commandScripts(commands []string) []string {
+func resolveCursorCommand(base, command string) string {
+	fields := strings.Fields(command)
+	for i, field := range fields {
+		if strings.Contains(field, "/") && !filepath.IsAbs(field) && !strings.HasPrefix(field, "~") && !strings.HasPrefix(field, "$") {
+			fields[i] = filepath.Join(base, field)
+		}
+	}
+	return strings.Join(fields, " ")
+}
+
+// CommandScripts resolves the absolute script paths named anywhere in hook commands.
+func CommandScripts(commands []string) []string {
 	home, _ := os.UserHomeDir()
 	var scripts []string
 	for _, command := range commands {
@@ -510,7 +519,7 @@ func under(root string, parts ...string) string {
 	return filepath.Join(append([]string{root}, parts...)...)
 }
 
-func hookFile(name string) bool {
+func HookFile(name string) bool {
 	switch filepath.Ext(name) {
 	case ".sh", ".py", ".js", ".ts", ".bash":
 		return true

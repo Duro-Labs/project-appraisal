@@ -2,10 +2,11 @@ package catalog
 
 import (
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
-const schema = `
+const schemaV1 = `
 CREATE TABLE IF NOT EXISTS catalog_sources (
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, host TEXT NOT NULL DEFAULT '',
   user TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
@@ -33,24 +34,39 @@ CREATE TABLE IF NOT EXISTS catalog_origins (
 
 type Catalog struct{ db *sql.DB }
 
+func (c *Catalog) DB() *sql.DB { return c.db }
+
 type Source struct{ Kind, Label, Host, User, Path string }
 
 type Workspace struct{ Path, Remote, Name string }
 
 func Open(db *sql.DB) (*Catalog, error) {
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db); err != nil {
 		return nil, err
 	}
 	return &Catalog{db: db}, nil
 }
 
 func (c *Catalog) AddSource(s Source) (int64, error) {
-	res, err := c.db.Exec(`INSERT INTO catalog_sources(kind, label, host, user, path, created_at) VALUES(?,?,?,?,?,?)`,
-		s.Kind, s.Label, s.Host, s.User, s.Path, time.Now().Unix())
-	if err != nil {
+	now := time.Now().Unix()
+	if _, err := c.db.Exec(`INSERT INTO catalog_sources(kind, label, host, user, path, created_at, updated_at) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(kind, label, host, user, path) DO UPDATE SET updated_at=excluded.updated_at`,
+		s.Kind, s.Label, s.Host, s.User, s.Path, now, now); err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	var id int64
+	err := c.db.QueryRow(`SELECT id FROM catalog_sources WHERE kind=? AND label=? AND host=? AND user=? AND path=?`,
+		s.Kind, s.Label, s.Host, s.User, s.Path).Scan(&id)
+	return id, err
+}
+
+func (c *Catalog) SetSourceCounts(id int64, counts map[string]int) error {
+	encoded, err := json.Marshal(counts)
+	if err != nil {
+		return err
+	}
+	_, err = c.db.Exec(`UPDATE catalog_sources SET counts=? WHERE id=?`, string(encoded), id)
+	return err
 }
 
 func WorkspaceKey(path, remote string) string {

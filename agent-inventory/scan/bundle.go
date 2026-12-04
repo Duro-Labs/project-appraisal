@@ -9,6 +9,8 @@ import (
 
 var skipBundle = map[string]bool{".git": true, "node_modules": true, "__pycache__": true, ".venv": true, "venv": true, ".DS_Store": true}
 
+func SkipInBundle(name string) bool { return skipBundle[name] }
+
 type BundleFile struct {
 	Path, Abs string
 	Link      string

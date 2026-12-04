@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"appraisal/internal/artifact"
+	"appraisal/internal/catalog"
 	"appraisal/internal/link"
 	"appraisal/internal/scope"
 	"appraisal/internal/store"
@@ -20,10 +21,11 @@ import (
 	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
-const usage = `usage: appraisal <sweep|status|serve> [flags]
+const usage = `usage: appraisal <sweep|status|serve|catalog> [flags]
   sweep   read new session logs, link and judge them
   status  what was swept, skipped and judged
-  serve   review and edit groups at http://127.0.0.1:7790`
+  serve   review and edit groups at http://127.0.0.1:7790
+  catalog scan | import FILE | status: build the read-only catalog (writes only the database)`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -35,6 +37,12 @@ func main() {
 		fatal(err)
 	}
 	cmd := os.Args[1]
+	if cmd == "catalog" {
+		if err := catalogMain(os.Args[2:], home, envOr("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	dataHome := envOr("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	data := fs.String("data", filepath.Join(dataHome, "project-appraisal"), "data directory")
@@ -97,13 +105,17 @@ func main() {
 		if !loopback(*addr) {
 			fatal(fmt.Errorf("refusing non-loopback address %q", *addr))
 		}
+		cat, err := catalog.Open(st.DB())
+		if err != nil {
+			fatal(err)
+		}
 		srv := &web.Server{Store: st, Threshold: *threshold, Artifacts: artifact.Config{
 			ClaudeHome: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
 			CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
 			CursorHome: filepath.Join(home, ".cursor"),
 			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, dataHome)),
 			SharedHome: filepath.Join(home, ".agents"),
-		}, CursorUserDirs: scan.CursorUserDirs(home)}
+		}, CursorUserDirs: scan.CursorUserDirs(home), Catalog: cat}
 		fmt.Printf("http://%s\n", *addr)
 		if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 			fatal(err)

@@ -113,7 +113,7 @@ func Build(opts Options) (Snapshot, error) {
 		}
 		if root, common, ok := Checkout(item.Path); ok {
 			if _, seen := remotes[common]; !seen {
-				remotes[common] = originRemote(common)
+				remotes[common] = OriginRemote(common)
 			}
 			if rel, err := filepath.Rel(root, item.Path); err == nil {
 				e.Repo = &Repo{Remote: remotes[common], Path: filepath.ToSlash(rel)}
@@ -148,7 +148,7 @@ func tilde(home, path string) string {
 
 var remoteURL = regexp.MustCompile(`(?m)^\s*url\s*=\s*(\S+)`)
 
-func originRemote(gitCommon string) string {
+func OriginRemote(gitCommon string) string {
 	body, err := os.ReadFile(filepath.Join(gitCommon, "config"))
 	if err != nil {
 		return ""
@@ -199,7 +199,7 @@ func bundleEntries(skillMD string, content bool) []EntryFile {
 		}
 		if f.Size > MaxContent {
 			e.Error = ErrTooLarge.Error()
-			if e.SHA256, err = hashFile(f.Abs); err != nil {
+			if e.SHA256, err = HashFile(f.Abs); err != nil {
 				e.Error = err.Error()
 			}
 			out = append(out, e)
@@ -226,7 +226,7 @@ func bundleEntries(skillMD string, content bool) []EntryFile {
 	return out
 }
 
-func hashFile(path string) (string, error) {
+func HashFile(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err

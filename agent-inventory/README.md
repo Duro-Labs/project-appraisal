@@ -2,6 +2,8 @@
 
 Maps every skill, rule, memory and hook that Claude Code, Codex, Cursor and Hermes load on a machine into one JSON file, so inventories from several machines or developers can be compared and merged. Read-only: it never changes the files it maps.
 
+Import its output into project appraisal with `appraisal catalog import FILE.json`. The catalog keeps content versions and source information; it does not activate or copy imported files into agent configuration.
+
     go run .                          # from this folder; writes agent-inventory-<host>-<date>.json
     go build -o agent-inventory .     # or build once and copy the static binary
     GOOS=darwin GOARCH=arm64 go build -o agent-inventory-mac .

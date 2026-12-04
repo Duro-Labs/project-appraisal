@@ -1,0 +1,5 @@
+---
+description: TypeScript style
+alwaysApply: true
+---
+Use strict mode.

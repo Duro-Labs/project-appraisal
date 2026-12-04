@@ -1,9 +1,65 @@
 package catalog
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
+
+func TestAbsentBlobIsFilledByMatchingContent(t *testing.T) {
+	c := open(t)
+	imported, _ := c.AddSource(Source{Kind: "import", Label: "teammate"})
+	local, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
+	content := bytes.Repeat([]byte("x"), 10)
+	key := "skill:big"
+	missing, err := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "big", Notes: []string{"content not carried"}, Files: []File{{Path: "data.bin", SHA: sha(content), Size: 10, Absent: true}}, Origin: Origin{SourceID: imported, Path: "~/x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	present, err := c.PutVersion(NewVersion{Key: key, Kind: "skill", Name: "big", Files: []File{{Path: "data.bin", Content: content}}, Origin: Origin{SourceID: local, Path: "/x"}})
+	if err != nil || present.VersionID != missing.VersionID {
+		t.Fatalf("versions: missing=%+v present=%+v err=%v", missing, present, err)
+	}
+	var absent, size int
+	if err := c.db.QueryRow(`SELECT absent, length(content) FROM catalog_blobs WHERE sha=?`, sha(content)).Scan(&absent, &size); err != nil || absent != 0 || size != 10 {
+		t.Fatalf("blob absent=%d length=%d err=%v", absent, size, err)
+	}
+	var notes string
+	if err := c.db.QueryRow(`SELECT notes FROM catalog_versions WHERE id=?`, missing.VersionID).Scan(&notes); err != nil || notes != `["content not carried"]` {
+		t.Fatalf("notes=%q err=%v", notes, err)
+	}
+}
+
+func TestVersionRejectsInvalidDeclaredSHA(t *testing.T) {
+	c := open(t)
+	src, _ := c.AddSource(Source{Kind: "import", Label: "teammate"})
+	for _, f := range []File{
+		{Path: "x", Content: []byte("a"), SHA: sha([]byte("b"))},
+		{Path: "x", Absent: true},
+		{Path: "x", Absent: true, SHA: strings.Repeat("z", 64)},
+	} {
+		if _, err := c.PutVersion(NewVersion{Key: "rule:x", Kind: "rule", Name: "x", Files: []File{f}, Origin: Origin{SourceID: src, Path: "x"}}); err == nil {
+			t.Fatalf("accepted invalid file %+v", f)
+		}
+	}
+}
+
+func TestDigestMatchesStoredVersionRegardlessOfFileOrder(t *testing.T) {
+	c := open(t)
+	src, _ := c.AddSource(Source{Kind: "scan", Label: "this machine"})
+	files := []File{{Path: "b", Content: []byte("2")}, {Path: "a", Mode: 0o755, Content: []byte("1")}}
+	if Digest(files) != Digest([]File{files[1], files[0]}) {
+		t.Fatal("digest depends on file order")
+	}
+	ref, err := c.PutVersion(NewVersion{Key: "skill:d", Kind: "skill", Name: "d", Files: files, Origin: Origin{SourceID: src, Path: "/d"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := c.db.QueryRow(`SELECT digest FROM catalog_versions WHERE id=?`, ref.VersionID).Scan(&stored); err != nil || stored != Digest(files) {
+		t.Fatalf("digest=%q err=%v", stored, err)
+	}
+}
 
 func TestPutVersionDeduplicatesContentAndKeepsOrigins(t *testing.T) {
 	c := open(t)

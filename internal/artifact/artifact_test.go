@@ -134,12 +134,12 @@ func TestSearchKeepsGlobalItemsRegardlessOfQuery(t *testing.T) {
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")
 	shared := filepath.Join(root, "agents")
-	workspace := filepath.Join(root, "Interview", "Scalable_Path")
+	workspace := filepath.Join(root, "work", "example-app")
 	write(t, filepath.Join(claude, "CLAUDE.md"), "global claude rules")
 	write(t, filepath.Join(claude, "settings.json"), "{}")
 	write(t, filepath.Join(shared, "hooks", "guard.sh"), "#!/bin/sh\n")
 	write(t, filepath.Join(root, "other", "AGENTS.md"), "other project")
-	items, err := Search(Config{ClaudeHome: claude, SharedHome: shared, Workspaces: []string{workspace, filepath.Join(root, "other")}}, "Interview/Scalable_Path/")
+	items, err := Search(Config{ClaudeHome: claude, SharedHome: shared, Workspaces: []string{workspace, filepath.Join(root, "other")}}, "work/example-app/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestPathFilterDropsGlobalsTheProjectClaudeSettingsTurnOff(t *testing.T) {
 	claude := filepath.Join(root, "claude")
 	shared := filepath.Join(root, "agents")
 	codex := filepath.Join(root, "codex")
-	project := filepath.Join(root, "Interview", "Scalable_Path")
+	project := filepath.Join(root, "work", "example-app")
 	write(t, filepath.Join(claude, "CLAUDE.md"), "global")
 	write(t, filepath.Join(shared, "RULES.md"), "rules")
 	write(t, filepath.Join(shared, "hooks", "guard.sh"), "#!/bin/sh\n")
@@ -403,7 +403,7 @@ func TestEmptyRuleAndMemoryFilesShowAsOff(t *testing.T) {
 func TestFolderListsItsMemoryRulesAndHermesFiles(t *testing.T) {
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")
-	folder := filepath.Join(root, "Interview", "blank_slate-test")
+	folder := filepath.Join(root, "work", "sample-repo")
 	encoded := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(folder, "-")
 	write(t, filepath.Join(claude, "projects", encoded, "memory", "MEMORY.md"), "remember")
 	write(t, filepath.Join(folder, ".claude", "rules", "style.md"), "rule")

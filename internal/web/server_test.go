@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -14,6 +15,21 @@ import (
 	"appraisal/internal/store"
 )
 
+func TestLegacyPageAndBuiltAssets(t *testing.T) {
+	h := server(t)
+	if w := do(t, h, httptest.NewRequest("GET", "/legacy", nil)); w.Code != 200 || !strings.Contains(w.Body.String(), `id="tab-sessions"`) {
+		t.Fatalf("legacy: %d", w.Code)
+	}
+	w := do(t, h, httptest.NewRequest("GET", "/", nil))
+	asset := regexp.MustCompile(`/assets/[^" ]+\.js`).FindString(w.Body.String())
+	if asset == "" {
+		t.Fatalf("index has no script: %s", w.Body.String())
+	}
+	if response := do(t, h, httptest.NewRequest("GET", asset, nil)); response.Code != 200 || !strings.Contains(response.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("asset %s: %d", asset, response.Code)
+	}
+}
+
 func server(t *testing.T) http.Handler {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
@@ -22,7 +38,7 @@ func server(t *testing.T) http.Handler {
 	}
 	t.Cleanup(func() { st.Close() })
 	ss := []model.Session{
-		{ID: "claude:a", Provider: "claude", SourcePath: "/f", Title: "A", Cwd: "/home/u/Interview/Scalable_Path", StartedAt: time.Unix(10, 0), Usage: []model.Usage{{Model: "m", Input: 5}}},
+		{ID: "claude:a", Provider: "claude", SourcePath: "/f", Title: "A", Cwd: "/work/example-app", StartedAt: time.Unix(10, 0), Usage: []model.Usage{{Model: "m", Input: 5}}},
 		{ID: "claude:b", Provider: "claude", SourcePath: "/f", Title: "B", StartedAt: time.Unix(20, 0), Usage: []model.Usage{{Model: "m", Input: 7}}},
 	}
 	st.ReplaceFile(store.FileRow{Path: "/f", Provider: "claude"}, ss)
@@ -183,7 +199,7 @@ func TestSplitRecipeKeepsRemainderTogether(t *testing.T) {
 
 func TestGroupsCarrySessionCwdForFiltering(t *testing.T) {
 	w := do(t, server(t), httptest.NewRequest("GET", "/api/groups", nil))
-	if !strings.Contains(w.Body.String(), `"Cwd":"/home/u/Interview/Scalable_Path"`) {
+	if !strings.Contains(w.Body.String(), `"Cwd":"/work/example-app"`) {
 		t.Fatalf("session cwd missing from groups: %s", w.Body.String())
 	}
 }

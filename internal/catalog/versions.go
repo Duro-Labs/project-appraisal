@@ -19,6 +19,9 @@ type File struct {
 	Content  []byte
 	Link     string
 	Redacted []string
+	SHA      string
+	Size     int64
+	Absent   bool
 }
 
 type Origin struct {
@@ -30,6 +33,7 @@ type NewVersion struct {
 	Key, Kind, Name, Description string
 	Tools                        []string
 	Files                        []File
+	Notes                        []string
 	Origin                       Origin
 }
 
@@ -87,26 +91,35 @@ func (c *Catalog) PutVersion(v NewVersion) (Ref, error) {
 	}
 	files := slices.Clone(v.Files)
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	var manifest strings.Builder
 	shas := make([]string, len(files))
 	redacted := make([]string, len(files))
 	for i, f := range files {
-		shas[i] = sha(f.Content)
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO catalog_blobs(sha, size, content) VALUES(?,?,?)`, shas[i], len(f.Content), f.Content); err != nil {
+		shas[i] = f.blobSHA()
+		size := int64(len(f.Content))
+		if f.Absent {
+			size = f.Size
+		}
+		if _, err := tx.Exec(`INSERT INTO catalog_blobs(sha, size, content, absent) VALUES(?,?,?,?)
+			ON CONFLICT(sha) DO UPDATE SET content=excluded.content, size=excluded.size, absent=0
+			WHERE catalog_blobs.absent=1 AND excluded.absent=0`, shas[i], size, nonNil(f.Content), f.Absent); err != nil {
 			return Ref{}, err
 		}
-		rules := slices.Sorted(slices.Values(f.Redacted))
-		if rules == nil {
-			rules = []string{}
-		}
+		rules := sortedRules(f.Redacted)
 		asJSON, _ := json.Marshal(rules)
 		redacted[i] = string(asJSON)
-		fmt.Fprintf(&manifest, "%s\x00%s\x00%s\x00%s\x00%s\x00", f.Path, modeClass(f.Mode), shas[i], f.Link, strings.Join(rules, ","))
 	}
-	digest := sha([]byte(manifest.String()))
+	digest := Digest(files)
 	err = tx.QueryRow(`SELECT id FROM catalog_versions WHERE item_id=? AND digest=?`, ref.ItemID, digest).Scan(&ref.VersionID)
 	if err == sql.ErrNoRows {
-		res, err := tx.Exec(`INSERT INTO catalog_versions(item_id, digest, created_at) VALUES(?,?,?)`, ref.ItemID, digest, time.Now().Unix())
+		notes := v.Notes
+		if notes == nil {
+			notes = []string{}
+		}
+		encoded, err := json.Marshal(notes)
+		if err != nil {
+			return Ref{}, err
+		}
+		res, err := tx.Exec(`INSERT INTO catalog_versions(item_id, digest, created_at, notes) VALUES(?,?,?,?)`, ref.ItemID, digest, time.Now().Unix(), string(encoded))
 		if err != nil {
 			return Ref{}, err
 		}
@@ -146,8 +159,49 @@ func (v NewVersion) check() error {
 			return fmt.Errorf("put version %s: duplicate file path %q", v.Key, f.Path)
 		}
 		seen[f.Path] = true
+		switch {
+		case f.Absent:
+			decoded, err := hex.DecodeString(f.SHA)
+			if len(f.SHA) != 64 || len(decoded) != 32 || err != nil || f.Content != nil || f.Size < 0 {
+				return fmt.Errorf("put version %s: absent file %q needs a valid sha256, nonnegative size and no content", v.Key, f.Path)
+			}
+		case f.SHA != "" && f.SHA != sha(f.Content):
+			return fmt.Errorf("put version %s: %q does not match its sha256", v.Key, f.Path)
+		}
 	}
 	return nil
+}
+
+func (f File) blobSHA() string {
+	if f.Absent {
+		return f.SHA
+	}
+	return sha(f.Content)
+}
+
+func Digest(files []File) string {
+	sorted := slices.Clone(files)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
+	var manifest strings.Builder
+	for _, f := range sorted {
+		fmt.Fprintf(&manifest, "%s\x00%s\x00%s\x00%s\x00%s\x00", f.Path, modeClass(f.Mode), f.blobSHA(), f.Link, strings.Join(sortedRules(f.Redacted), ","))
+	}
+	return sha([]byte(manifest.String()))
+}
+
+func sortedRules(rules []string) []string {
+	out := slices.Sorted(slices.Values(rules))
+	if out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func nonNil(content []byte) []byte {
+	if content == nil {
+		return []byte{}
+	}
+	return content
 }
 
 func modeClass(mode uint32) string {
