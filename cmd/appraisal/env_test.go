@@ -82,3 +82,16 @@ func TestEnvRefusesAnUnconfirmedTable(t *testing.T) {
 		t.Fatalf("output:\n%s", out.String())
 	}
 }
+
+func TestEnvUpdateSourcesWithNothingToUpdate(t *testing.T) {
+	home := t.TempDir()
+	var out bytes.Buffer
+	env := envEnv{Home: home, DataDir: filepath.Join(t.TempDir(), "data"), Host: "h", Out: &out,
+		Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}}
+	if err := runEnv([]string{"update-sources"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "nothing follows a newer edit location\n" {
+		t.Fatalf("output:\n%s", out.String())
+	}
+}

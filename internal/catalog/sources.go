@@ -25,6 +25,23 @@ func (c *Catalog) ItemSource(itemID int64) (string, error) {
 	return path, err
 }
 
+func (c *Catalog) SourcedItems() (map[int64]bool, error) {
+	rows, err := c.db.Query(`SELECT item_id FROM catalog_item_sources`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 func (c *Catalog) UnderProjection(path string) (bool, error) {
 	var one int
 	err := c.db.QueryRow(`SELECT 1 FROM catalog_projections WHERE ?1 = root OR ?1 LIKE root || '/%' LIMIT 1`, path).Scan(&one)

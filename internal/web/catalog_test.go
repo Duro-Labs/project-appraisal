@@ -73,8 +73,13 @@ func TestCatalogRoutes(t *testing.T) {
 			t.Errorf("%s: %d, want %d", url, response.Code, code)
 		}
 	}
-	if response := do(t, h, httptest.NewRequest("GET", "/api/catalog/items?tool=Claude", nil)); !strings.Contains(response.Body.String(), `"Name":"a"`) {
-		t.Fatalf("catalog items: %s", response.Body.String())
+	if err := c.SetItemSource(ref.ItemID, filepath.Dir(skillFile)); err != nil {
+		t.Fatal(err)
+	}
+	var catalogItems []api.CatalogItem
+	w = do(t, h, httptest.NewRequest("GET", "/api/catalog/items?tool=Claude", nil))
+	if err := json.Unmarshal(w.Body.Bytes(), &catalogItems); err != nil || len(catalogItems) != 1 || catalogItems[0].Name != "a" || catalogItems[0].Source != filepath.Dir(skillFile) || catalogItems[0].SourceState != "same" || !strings.Contains(w.Body.String(), `"Placements":[]`) {
+		t.Fatalf("catalog items: %d %s err=%v", w.Code, w.Body.String(), err)
 	}
 	if response := do(t, (&Server{Store: st}).Handler(), httptest.NewRequest("GET", "/api/workspaces", nil)); response.Code != 503 {
 		t.Fatalf("no catalog: %d", response.Code)

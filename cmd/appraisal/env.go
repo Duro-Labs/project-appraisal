@@ -81,7 +81,7 @@ func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
 
 func runEnv(args []string, env envEnv) error {
 	if len(args) == 0 {
-		return fmt.Errorf("env needs a command: workspaces, action, take-over, backups, restore, dissolve-sets, probe-locations, probe-finish or loaded-skills")
+		return fmt.Errorf("env needs a command: workspaces, action, take-over, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills or update-sources")
 	}
 	if env.Out == nil {
 		env.Out = io.Discard
@@ -98,7 +98,7 @@ func runEnv(args []string, env envEnv) error {
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"workspaces": 0, "action": 1, "take-over": 1, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0}
+	want := map[string]int{"workspaces": 0, "action": 1, "take-over": 1, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0}
 	n, ok := want[sub]
 	if !ok {
 		return fmt.Errorf("unknown env command %q", sub)
@@ -215,6 +215,25 @@ func runEnv(args []string, env envEnv) error {
 			return err
 		}
 		fmt.Fprintf(w, "wrote %s\n", *outFile)
+	case "update-sources":
+		updates, err := e.UpdateSources(dry)
+		if err != nil {
+			return err
+		}
+		if len(updates) == 0 {
+			fmt.Fprintln(w, "nothing follows a newer edit location")
+		}
+		for _, u := range updates {
+			outcome := u.Result.Refused
+			switch {
+			case outcome != "":
+			case u.Result.DryRun:
+				outcome = fmt.Sprintf("dry run: %d changes", len(u.Result.Changes))
+			default:
+				outcome = u.Result.Run
+			}
+			fmt.Fprintf(w, "%s  %s  %s\n", u.Item, u.Workspace, outcome)
+		}
 	case "loaded-skills":
 		var answer []byte
 		if *cursorAnswer != "" {

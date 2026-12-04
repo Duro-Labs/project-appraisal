@@ -224,3 +224,56 @@ func TestUpdateFromSourceRestoresThroughTheBackupRun(t *testing.T) {
 	f.ok(f.env.Restore(api.ActionRequest{Action: api.ActionRestoreBackup, Run: res.Run}))
 	sameTree(t, "after restore", before, tree(t, root))
 }
+
+func TestCatalogItemsReportSourceAndPlacements(t *testing.T) {
+	f, ref, _, _, dir := sourcedGlobal(t)
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	items, err := f.env.CatalogItems(catalog.ItemFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got api.CatalogItem
+	for _, it := range items {
+		if it.ID == ref.ItemID {
+			got = it
+		}
+	}
+	if got.Source != dir || got.SourceState != "newer" || len(got.Placements) != 1 || !got.Placements[0].Behind || !got.Placements[0].Follow {
+		t.Fatalf("catalog item %+v", got)
+	}
+	detail, err := f.env.Item(ref.ItemID)
+	if err != nil || detail.Source != dir || !detail.Placements[0].Behind {
+		t.Fatalf("detail %+v %v", detail, err)
+	}
+}
+
+func TestUpdateSourcesSkipsPinnedPlacements(t *testing.T) {
+	f, _, _, root, dir := sourcedGlobal(t)
+	other := f.skill("changelog", plainSkill("# changelog v1\n")...)
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: other.ItemID, Tools: []string{"Claude"}}))
+	otherDir := filepath.Join(f.home, "edit", "changelog")
+	writeSkillDir(t, otherDir, plainSkill("# changelog v2\n"))
+	if err := f.c.SetItemSource(other.ItemID, otherDir); err != nil {
+		t.Fatal(err)
+	}
+	pinned := f.placement(other.ItemID, f.global)
+	pinned.Follow = false
+	rows, _ := f.c.Projections(pinned.ID)
+	if _, err := f.c.SavePlacement(catalog.PlacementChange{Placement: pinned, Projections: rows}); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	dry, err := f.env.UpdateSources(true)
+	if err != nil || len(dry) != 1 || dry[0].Item != "release-notes" {
+		t.Fatalf("dry updates %+v %v", dry, err)
+	}
+	if _, err := f.env.UpdateSources(false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "SKILL.md")); string(got) != "# edited in the repo\n" {
+		t.Fatalf("followed placement not updated: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.homes.Claude, "skills", "changelog", "SKILL.md")); string(got) != "# changelog v1\n" {
+		t.Fatalf("pinned placement updated: %q", got)
+	}
+}

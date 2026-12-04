@@ -79,7 +79,7 @@ func (s *Server) catalogItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rows, err := s.Catalog.Items(catalog.ItemFilter{Kind: r.URL.Query().Get("kind"), Tool: r.URL.Query().Get("tool"), SourceID: sourceID})
+	rows, err := s.Env.CatalogItems(catalog.ItemFilter{Kind: r.URL.Query().Get("kind"), Tool: r.URL.Query().Get("tool"), SourceID: sourceID})
 	if err != nil {
 		catalogError(w, err)
 		return

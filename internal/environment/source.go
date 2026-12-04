@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"appraisal/internal/api"
 	"appraisal/internal/catalog"
@@ -59,6 +61,105 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 
 func behind(src sourceRead, p catalog.Placement) bool {
 	return src.State != "" && src.State != "missing" && (src.VersionID == 0 || src.VersionID != p.VersionID)
+}
+
+type SourceUpdate struct {
+	Item, Workspace string
+	Result          api.ActionResult
+}
+
+func (e *Env) CatalogItems(filter catalog.ItemFilter) ([]api.CatalogItem, error) {
+	items, err := e.Catalog.Items(filter)
+	if err != nil {
+		return nil, err
+	}
+	sourced, err := e.Catalog.SourcedItems()
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		it := &items[i]
+		var src sourceRead
+		if sourced[it.ID] {
+			if src, err = e.sourceStatus(catalog.ItemInfo{ID: it.ID, Key: it.Key, Kind: it.Kind, Name: it.Name, Tools: it.Tools}); err != nil {
+				return nil, err
+			}
+			it.Source, it.SourceState = src.Path, src.State
+		}
+		placements, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: it.ID})
+		if err != nil {
+			return nil, err
+		}
+		it.Placements = []api.PlacementSummary{}
+		for _, p := range placements {
+			ws, err := e.Catalog.WorkspaceInfo(p.WorkspaceID)
+			if err != nil {
+				return nil, err
+			}
+			it.Placements = append(it.Placements, api.PlacementSummary{WorkspaceID: ws.ID, Workspace: ws.Name, State: p.State, Follow: p.Follow, Behind: behind(src, p)})
+		}
+	}
+	return items, nil
+}
+
+func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
+	type pending struct {
+		item, workspace string
+		req             api.ActionRequest
+	}
+	var todo []pending
+	err := func() error {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		placements, err := e.Catalog.Placements(catalog.PlacementFilter{})
+		if err != nil {
+			return err
+		}
+		sources := map[int64]sourceRead{}
+		for _, p := range placements {
+			if !p.Follow {
+				continue
+			}
+			item, err := e.Catalog.ItemInfo(p.ItemID)
+			if err != nil {
+				return err
+			}
+			src, ok := sources[item.ID]
+			if !ok {
+				if src, err = e.sourceStatus(item); err != nil {
+					return err
+				}
+				sources[item.ID] = src
+			}
+			if !behind(src, p) {
+				continue
+			}
+			ws, err := e.Catalog.WorkspaceInfo(p.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			todo = append(todo, pending{item.Name, ws.Name, api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: item.ID, WorkspaceID: ws.ID, DryRun: dryRun}})
+		}
+		return nil
+	}()
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(todo, func(a, b pending) int {
+		if c := strings.Compare(a.item, b.item); c != 0 {
+			return c
+		}
+		return strings.Compare(a.workspace, b.workspace)
+	})
+	out := []SourceUpdate{}
+	for _, t := range todo {
+		res, err := e.UpdateFromSource(t.req)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, SourceUpdate{Item: t.item, Workspace: t.workspace, Result: res})
+	}
+	return out, nil
 }
 
 func newResult(req api.ActionRequest) api.ActionResult {
