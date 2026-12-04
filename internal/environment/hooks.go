@@ -381,11 +381,7 @@ func codexChanged(before, after []byte) (int, error) {
 	return count, nil
 }
 
-func (pr *hookPlanner) finish() (*plan, error) {
-	if len(pr.refusals) > 0 {
-		pr.pl.refused = strings.Join(pr.refusals, "; ")
-		return pr.pl, nil
-	}
+func (pr *hookPlanner) appendConfigOps() error {
 	for _, path := range pr.order {
 		edit := pr.edits[path]
 		if bytes.Equal(edit.before, edit.cur) {
@@ -400,12 +396,23 @@ func (pr *hookPlanner) finish() (*plan, error) {
 		if edit.tool == "Codex" {
 			n, err := codexChanged(edit.before, edit.cur)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if n > 0 {
 				pr.pl.warnings = append(pr.pl.warnings, codexTrustWarning(path, n))
 			}
 		}
+	}
+	return nil
+}
+
+func (pr *hookPlanner) finish() (*plan, error) {
+	if len(pr.refusals) > 0 {
+		pr.pl.refused = strings.Join(pr.refusals, "; ")
+		return pr.pl, nil
+	}
+	if err := pr.appendConfigOps(); err != nil {
+		return nil, err
 	}
 	change := catalog.PlacementChange{Placement: pr.p, Entries: pr.rows}
 	if change.Entries == nil {

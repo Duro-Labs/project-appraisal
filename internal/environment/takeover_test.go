@@ -115,7 +115,7 @@ func TestTakeOverProjectReachesEveryWorktree(t *testing.T) {
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "tracked in git") {
 		t.Fatalf("no tracked-root warning: %+v", res.Warnings)
 	}
-	if res, _ := f.env.Do(api.ActionRequest{Action: api.ActionTakeOver, WorkspaceID: ws, Kind: "hook"}); !strings.Contains(res.Refused, "only skills") {
+	if res, _ := f.env.Do(api.ActionRequest{Action: api.ActionTakeOver, WorkspaceID: ws, Kind: "hook"}); res.Refused != "only Global hooks can be taken over in this phase" {
 		t.Fatalf("hook take-over: %+v", res)
 	}
 }
