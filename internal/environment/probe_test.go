@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"appraisal/internal/api"
 	"appraisal/internal/catalog"
@@ -118,6 +119,47 @@ func TestLoadedSkillsFlagsInactiveCatalogSkills(t *testing.T) {
 	}
 	if !slices.Equal(reports[0].Unexpected, []string{"lint-rules"}) || reports[1].Tool != "Cursor" || !slices.Equal(reports[1].Unexpected, []string{"lint-rules"}) {
 		t.Fatalf("%+v", reports)
+	}
+}
+
+func TestLoadedSkillsReleasesLockWhileRunnerWaits(t *testing.T) {
+	f := newFixture(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	workspace := t.TempDir()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.env.LoadedSkills(ProbeConfig{Workspace: workspace, Runners: DefaultRunners[:1], Exec: func(string, []string) ([]byte, error) {
+			close(started)
+			<-release
+			return nil, nil
+		}}, nil)
+		done <- err
+	}()
+	<-started
+	read := make(chan error, 1)
+	go func() {
+		_, err := f.env.Restore(api.ActionRequest{Action: api.ActionRestoreBackup, DryRun: true})
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err == nil {
+			t.Fatal("read accepted an empty run")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Env read waited for the runner")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 

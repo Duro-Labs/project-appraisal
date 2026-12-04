@@ -279,30 +279,9 @@ func (e *Env) ProbeFinish(run string, cursorAnswer []byte, tested string) (locat
 }
 
 func (e *Env) LoadedSkills(cfg ProbeConfig, cursorAnswer []byte) ([]LoadedReport, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	items, err := e.Catalog.Items(catalog.ItemFilter{Kind: "skill"})
+	known, active, shipped, err := e.loadedSkillState()
 	if err != nil {
 		return nil, err
-	}
-	global, err := e.Catalog.GlobalWorkspace()
-	if err != nil {
-		return nil, err
-	}
-	shipped, err := e.Catalog.BuiltinNames("skill")
-	if err != nil {
-		return nil, err
-	}
-	known, active := map[string]bool{}, map[string]bool{}
-	for _, item := range items {
-		known[item.Name] = true
-		placed, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: item.ID, WorkspaceID: global, State: "active"})
-		if err != nil {
-			return nil, err
-		}
-		if len(placed) > 0 {
-			active[item.Name] = true
-		}
 	}
 	report := func(tool string, names []string) LoadedReport {
 		r := LoadedReport{Tool: tool, Names: names, Unexpected: []string{}}
@@ -326,4 +305,33 @@ func (e *Env) LoadedSkills(cfg ProbeConfig, cursorAnswer []byte) ([]LoadedReport
 		out = append(out, report("Cursor", ProbeNames(cursorAnswer)))
 	}
 	return out, nil
+}
+
+func (e *Env) loadedSkillState() (map[string]bool, map[string]bool, map[string]bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	items, err := e.Catalog.Items(catalog.ItemFilter{Kind: "skill"})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	global, err := e.Catalog.GlobalWorkspace()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	shipped, err := e.Catalog.BuiltinNames("skill")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	known, active := map[string]bool{}, map[string]bool{}
+	for _, item := range items {
+		known[item.Name] = true
+		placed, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: item.ID, WorkspaceID: global, State: "active"})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if len(placed) > 0 {
+			active[item.Name] = true
+		}
+	}
+	return known, active, shipped, nil
 }
