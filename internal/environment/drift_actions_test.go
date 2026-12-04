@@ -78,6 +78,34 @@ func TestDriftReportsChangedMissingAndAddedFiles(t *testing.T) {
 	}
 }
 
+func TestRevertRemovesAnAddedFolderWithBackup(t *testing.T) {
+	f, ref, p, root := activeGlobal(t)
+	extra := filepath.Join(root, "my-notes")
+	if err := os.Mkdir(extra, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(extra, "draft.txt"), "keep this\n", 0o644)
+	if got := statuses(f.drift(p.ID)); !slices.Equal(got, []string{"my-notes:added"}) {
+		t.Fatalf("drift %v", got)
+	}
+	res := f.ok(f.env.RevertDrift(api.ActionRequest{Action: api.ActionRevertDrift, ItemID: ref.ItemID, WorkspaceID: f.global}))
+	if _, err := os.Lstat(extra); !os.IsNotExist(err) {
+		t.Fatalf("added folder remains: %v", err)
+	}
+	backup, err := f.env.Backups.Get(res.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backedUp := false
+	for _, path := range backup.Paths {
+		backedUp = backedUp || path.Path == extra && path.Before.Type == "dir"
+	}
+	if !backedUp {
+		t.Fatalf("no backup for %s: %+v", extra, backup.Paths)
+	}
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: f.global}))
+}
+
 func TestAdoptDriftSavesTheEditAsTheNewVersion(t *testing.T) {
 	f, ref, p, root := activeGlobal(t)
 	mustWrite(t, filepath.Join(root, "SKILL.md"), "# edited on disk\n", 0o644)
