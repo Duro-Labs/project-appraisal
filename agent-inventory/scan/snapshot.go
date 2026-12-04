@@ -1,6 +1,11 @@
 package scan
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -9,9 +14,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-const Schema = "agent-inventory/1"
+const Schema = "agent-inventory/2"
 
 type Options struct {
 	Home    string
@@ -52,6 +58,19 @@ type Entry struct {
 	Content  *string           `json:"content,omitempty"`
 	Redacted []string          `json:"redacted,omitempty"`
 	Error    string            `json:"error,omitempty"`
+	Files    []EntryFile       `json:"files,omitempty"`
+}
+
+type EntryFile struct {
+	Path     string   `json:"path"`
+	Size     int64    `json:"size"`
+	Mode     uint32   `json:"mode"`
+	Link     string   `json:"link,omitempty"`
+	SHA256   string   `json:"sha256,omitempty"`
+	Content  *string  `json:"content,omitempty"`
+	Base64   *string  `json:"base64,omitempty"`
+	Redacted []string `json:"redacted,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
 // Repo identifies a project file across machines: the origin remote without credentials, and the path inside the repo.
@@ -71,7 +90,7 @@ func Build(opts Options) (Snapshot, error) {
 	if u, err := user.Current(); err == nil {
 		snap.User = u.Username
 	}
-	for tool, dir := range map[string]string{"claude": opts.Config.ClaudeHome, "codex": opts.Config.CodexHome, "hermes": opts.Config.HermesHome, "shared": opts.Config.SharedHome} {
+	for tool, dir := range map[string]string{"claude": opts.Config.ClaudeHome, "codex": opts.Config.CodexHome, "cursor": opts.Config.CursorHome, "hermes": opts.Config.HermesHome, "shared": opts.Config.SharedHome} {
 		if dir != "" {
 			snap.Homes[tool] = tilde(opts.Home, dir)
 		}
@@ -94,7 +113,7 @@ func Build(opts Options) (Snapshot, error) {
 		}
 		if root, common, ok := Checkout(item.Path); ok {
 			if _, seen := remotes[common]; !seen {
-				remotes[common] = originRemote(common)
+				remotes[common] = OriginRemote(common)
 			}
 			if rel, err := filepath.Rel(root, item.Path); err == nil {
 				e.Repo = &Repo{Remote: remotes[common], Path: filepath.ToSlash(rel)}
@@ -105,6 +124,9 @@ func Build(opts Options) (Snapshot, error) {
 				text, rules := redact(item.Path, string(body))
 				e.Content, e.Redacted = &text, rules
 			}
+		}
+		if item.Kind == "skill" {
+			e.Files = bundleEntries(item.Path, opts.Content)
 		}
 		snap.Items = append(snap.Items, e)
 		snap.Counts[e.Kind]++
@@ -126,7 +148,7 @@ func tilde(home, path string) string {
 
 var remoteURL = regexp.MustCompile(`(?m)^\s*url\s*=\s*(\S+)`)
 
-func originRemote(gitCommon string) string {
+func OriginRemote(gitCommon string) string {
 	body, err := os.ReadFile(filepath.Join(gitCommon, "config"))
 	if err != nil {
 		return ""
@@ -161,4 +183,58 @@ func normalizeRemote(raw string) string {
 		s = m[1] + "/" + m[2]
 	}
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(s, "/"), ".git"))
+}
+
+func bundleEntries(skillMD string, content bool) []EntryFile {
+	files, err := SkillFiles(skillMD)
+	if err != nil {
+		return []EntryFile{{Path: ".", Error: err.Error()}}
+	}
+	out := make([]EntryFile, 0, len(files))
+	for _, f := range files {
+		e := EntryFile{Path: f.Path, Size: f.Size, Mode: f.Mode, Link: f.Link, Error: f.Error}
+		if f.Abs == "" {
+			out = append(out, e)
+			continue
+		}
+		if f.Size > MaxContent {
+			e.Error = ErrTooLarge.Error()
+			if e.SHA256, err = HashFile(f.Abs); err != nil {
+				e.Error = err.Error()
+			}
+			out = append(out, e)
+			continue
+		}
+		body, err := os.ReadFile(f.Abs)
+		if err != nil {
+			e.Error = err.Error()
+			out = append(out, e)
+			continue
+		}
+		e.SHA256 = Hash(body)
+		if content {
+			if utf8.Valid(body) && !bytes.ContainsRune(body, 0) {
+				text, rules := redact(f.Abs, string(body))
+				e.Content, e.Redacted = &text, rules
+			} else {
+				encoded := base64.StdEncoding.EncodeToString(body)
+				e.Base64 = &encoded
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func HashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

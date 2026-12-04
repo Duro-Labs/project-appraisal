@@ -1,4 +1,4 @@
-// Command agent-inventory maps every Claude Code, Codex and Hermes skill, rule, memory and hook on this machine into one JSON file.
+// Command agent-inventory maps every Claude Code, Codex, Cursor and Hermes skill, rule, memory and hook on this machine into one JSON file.
 package main
 
 import (
@@ -35,7 +35,7 @@ func main() {
 	flag.Var(&scanRoots, "scan", "also inventory every git repo under this folder (repeatable)")
 	flag.Var(&workspaces, "workspace", "also inventory this project folder (repeatable)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: agent-inventory [flags]\n\nWrites every skill, rule, memory and hook that Claude Code, Codex and Hermes load on this machine to one JSON file.\nSecrets in file contents are redacted; review the file before sharing it.\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: agent-inventory [flags]\n\nWrites every skill, rule, memory and hook that Claude Code, Codex, Cursor and Hermes load on this machine to one JSON file.\nSecrets in file contents are redacted; review the file before sharing it.\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -44,12 +44,13 @@ func main() {
 	cfg := scan.Config{
 		ClaudeHome: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
 		CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
+		CursorHome: filepath.Join(home, ".cursor"),
 		HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, dataHome)),
 		SharedHome: filepath.Join(home, ".agents"),
 		KeepCopies: *copies,
 	}
 	if !*noSessions {
-		cfg.Workspaces = scan.SessionWorkspaces(filepath.Join(cfg.ClaudeHome, "projects"), cfg.CodexHome, cfg.HermesHome)
+		cfg.Workspaces = scan.SessionWorkspaces(scan.SessionHomes{ClaudeProjects: filepath.Join(cfg.ClaudeHome, "projects"), CodexHome: cfg.CodexHome, HermesHome: cfg.HermesHome, CursorHome: cfg.CursorHome, CursorUserDirs: scan.CursorUserDirs(home)})
 	}
 	for _, root := range scanRoots {
 		cfg.Workspaces = append(cfg.Workspaces, scan.ScanRepos(absolute(root), *depth)...)

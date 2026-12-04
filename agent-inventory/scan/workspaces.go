@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,15 +16,20 @@ import (
 
 const maxCwdLines = 400
 
-// SessionWorkspaces lists every working directory recorded in local Claude, Codex and Hermes sessions.
-func SessionWorkspaces(claudeProjects, codexHome, hermesHome string) []string {
+type SessionHomes struct {
+	ClaudeProjects, CodexHome, HermesHome, CursorHome string
+	CursorUserDirs                                    []string
+}
+
+// SessionWorkspaces lists every working directory recorded in local Claude, Codex and Hermes sessions, plus the folders Cursor opened.
+func SessionWorkspaces(h SessionHomes) []string {
 	seen := map[string]bool{}
 	keep := func(cwd string) {
 		if cwd != "" && filepath.IsAbs(cwd) {
 			seen[filepath.Clean(cwd)] = true
 		}
 	}
-	walkFiles(claudeProjects, func(path string) bool { return strings.HasSuffix(path, ".jsonl") }, func(path string) {
+	walkFiles(h.ClaudeProjects, func(path string) bool { return strings.HasSuffix(path, ".jsonl") }, func(path string) {
 		keep(firstCwd(path, func(line []byte) string {
 			var rec struct {
 				Cwd string `json:"cwd"`
@@ -33,7 +39,7 @@ func SessionWorkspaces(claudeProjects, codexHome, hermesHome string) []string {
 		}))
 	})
 	for _, sub := range []string{"sessions", "archived_sessions"} {
-		walkFiles(under(codexHome, sub), func(path string) bool {
+		walkFiles(under(h.CodexHome, sub), func(path string) bool {
 			return strings.HasPrefix(filepath.Base(path), "rollout-") && strings.HasSuffix(path, ".jsonl")
 		}, func(path string) {
 			keep(firstCwd(path, func(line []byte) string {
@@ -47,8 +53,8 @@ func SessionWorkspaces(claudeProjects, codexHome, hermesHome string) []string {
 			}))
 		})
 	}
-	dbs := glob(under(hermesHome, "profiles", "*", "state.db"))
-	if db := under(hermesHome, "state.db"); db != "" {
+	dbs := glob(under(h.HermesHome, "profiles", "*", "state.db"))
+	if db := under(h.HermesHome, "state.db"); db != "" {
 		dbs = append(dbs, db)
 	}
 	for _, db := range dbs {
@@ -56,8 +62,11 @@ func SessionWorkspaces(claudeProjects, codexHome, hermesHome string) []string {
 			keep(cwd)
 		}
 	}
-	for _, dir := range glob(under(claudeProjects, "*")) {
-		keep(resolveProjectName(filepath.Base(dir)))
+	for _, dir := range glob(under(h.ClaudeProjects, "*")) {
+		keep(ResolveProjectName(filepath.Base(dir)))
+	}
+	for _, dir := range CursorWorkspaces(h.CursorHome, h.CursorUserDirs) {
+		seen[dir] = true
 	}
 	out := make([]string, 0, len(seen))
 	for cwd := range seen {
@@ -67,8 +76,86 @@ func SessionWorkspaces(claudeProjects, codexHome, hermesHome string) []string {
 	return out
 }
 
-// resolveProjectName finds the existing folder a ~/.claude/projects entry was named after; the name outlives pruned transcripts.
-func resolveProjectName(name string) string {
+// CursorUserDirs lists where Cursor may keep its User folder: the XDG config dir and ~/.config, which differ when XDG_CONFIG_HOME is set.
+func CursorUserDirs(home string) []string {
+	var dirs []string
+	if config, err := os.UserConfigDir(); err == nil {
+		dirs = append(dirs, filepath.Join(config, "Cursor", "User"))
+	}
+	if fallback := filepath.Join(home, ".config", "Cursor", "User"); !slices.Contains(dirs, fallback) {
+		dirs = append(dirs, fallback)
+	}
+	return dirs
+}
+
+// CursorWorkspaces lists folders Cursor opened: workspaceStorage entries (single folders and multi-root workspace files) and ~/.cursor/projects names.
+func CursorWorkspaces(cursorHome string, userDirs []string) []string {
+	seen := map[string]bool{}
+	keep := func(dir string) {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			seen[filepath.Clean(dir)] = true
+		}
+	}
+	for _, user := range userDirs {
+		for _, file := range glob(filepath.Join(user, "workspaceStorage", "*", "workspace.json")) {
+			var entry struct{ Folder, Workspace string }
+			body, err := os.ReadFile(file)
+			if err != nil || json.Unmarshal(body, &entry) != nil {
+				continue
+			}
+			if entry.Folder != "" {
+				keep(fileURLPath(entry.Folder))
+			}
+			if entry.Workspace != "" {
+				for _, dir := range workspaceFolders(fileURLPath(entry.Workspace)) {
+					keep(dir)
+				}
+			}
+		}
+	}
+	for _, dir := range glob(under(cursorHome, "projects", "*")) {
+		if found := ResolveProjectName("-" + filepath.Base(dir)); found != "" {
+			keep(found)
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for dir := range seen {
+		out = append(out, dir)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func fileURLPath(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Scheme == "file" {
+		return u.Path
+	}
+	return ""
+}
+
+func workspaceFolders(file string) []string {
+	var ws struct {
+		Folders []struct {
+			Path string `json:"path"`
+		} `json:"folders"`
+	}
+	body, err := os.ReadFile(file)
+	if file == "" || err != nil || json.Unmarshal(body, &ws) != nil {
+		return nil
+	}
+	var out []string
+	for _, folder := range ws.Folders {
+		path := folder.Path
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(filepath.Dir(file), path)
+		}
+		out = append(out, path)
+	}
+	return out
+}
+
+// ResolveProjectName finds the existing folder a ~/.claude/projects entry was named after; the name outlives pruned transcripts.
+func ResolveProjectName(name string) string {
 	var find func(dir, rest string) string
 	find = func(dir, rest string) string {
 		if rest == "" {

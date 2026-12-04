@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"appraisal/internal/artifact"
+	"appraisal/internal/catalog"
 	"appraisal/internal/link"
 	"appraisal/internal/scope"
 	"appraisal/internal/store"
@@ -19,10 +19,14 @@ import (
 	"appraisal/internal/web"
 )
 
-const usage = `usage: appraisal <sweep|status|serve> [flags]
+const usage = `usage: appraisal <sweep|status|serve|catalog|env> [flags]
   sweep   read new session logs, link and judge them
   status  what was swept, skipped and judged
-  serve   review and edit groups at http://127.0.0.1:7790`
+  serve   review and edit groups at http://127.0.0.1:7790
+  catalog scan | import FILE | status: build the read-only catalog (writes only the database)
+  env     workspaces | action JSON | take-over global|ID|PATH | backups | restore RUN | dissolve-sets |
+          probe-locations | probe-finish RUN | loaded-skills: change the tool folders (dry run unless --apply)
+  serve and env take --locations FILE to use another location table`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -34,13 +38,26 @@ func main() {
 		fatal(err)
 	}
 	cmd := os.Args[1]
+	if cmd == "catalog" {
+		if err := catalogMain(os.Args[2:], home, dataHome(home, os.Getenv)); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	if cmd == "env" {
+		if err := envMain(os.Args[2:], home, dataHome(home, os.Getenv)); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	dataHome := envOr("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
-	data := fs.String("data", filepath.Join(dataHome, "project-appraisal"), "data directory")
+	xdgData := dataHome(home, os.Getenv)
+	data := fs.String("data", filepath.Join(xdgData, "project-appraisal"), "data directory")
 	vault := fs.String("vault", os.Getenv("APPRAISAL_VAULT"), "Obsidian Vault root (opt-in connector; default $APPRAISAL_VAULT, else hoard's HOARD_VAULT_ROOT, else off)")
 	threshold := fs.Float64("threshold", 0.85, "JEV probability needed to link two sessions")
 	noJudge := fs.Bool("no-judge", false, "sweep: skip JEV calls")
 	maxJudgments := fs.Int("max-judgments", 500, "sweep: JEV call budget for this run")
+	locationsFile := fs.String("locations", "", "serve: location table file (default: the built-in table)")
 	addr := fs.String("addr", "127.0.0.1:7790", "serve: loopback address")
 	fs.Parse(os.Args[2:])
 	if *vault == "" {
@@ -58,7 +75,7 @@ func main() {
 
 	switch cmd {
 	case "sweep":
-		hermesHome := envOr("HERMES_HOME", defaultHermesHome(home, dataHome))
+		hermesHome := envOr("HERMES_HOME", defaultHermesHome(home, xdgData))
 		cfg := sweep.Config{
 			ClaudeProjects: filepath.Join(envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), "projects"),
 			ClaudeArchives: claudeArchives(*data),
@@ -96,12 +113,19 @@ func main() {
 		if !loopback(*addr) {
 			fatal(fmt.Errorf("refusing non-loopback address %q", *addr))
 		}
-		srv := &web.Server{Store: st, Threshold: *threshold, Artifacts: artifact.Config{
-			ClaudeHome: envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
-			CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
-			HermesHome: envOr("HERMES_HOME", defaultHermesHome(home, dataHome)),
-			SharedHome: filepath.Join(home, ".agents"),
-		}}
+		cat, err := catalog.Open(st.DB())
+		if err != nil {
+			fatal(err)
+		}
+		host, err := os.Hostname()
+		if err != nil {
+			fatal(err)
+		}
+		env, err := newEnv(st, *data, homesFor(home), host, *locationsFile)
+		if err != nil {
+			fatal(err)
+		}
+		srv := &web.Server{Store: st, Threshold: *threshold, Catalog: cat, Env: env}
 		fmt.Printf("http://%s\n", *addr)
 		if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 			fatal(err)

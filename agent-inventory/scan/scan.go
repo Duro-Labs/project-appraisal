@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,9 +28,9 @@ const (
 var ErrTooLarge = errors.New("file is too large to edit")
 
 type Config struct {
-	ClaudeHome, CodexHome, HermesHome, SharedHome string
-	Workspaces                                    []string
-	KeepCopies                                    bool
+	ClaudeHome, CodexHome, CursorHome, HermesHome, SharedHome string
+	Workspaces                                                []string
+	KeepCopies                                                bool
 }
 
 type Item struct {
@@ -71,6 +72,11 @@ func List(cfg Config) ([]Item, error) {
 		if info.Size() > MaxContent {
 			item.Error = ErrTooLarge.Error()
 			item.Editable, item.Deletable = false, false
+			if hash, err := HashFile(path); err == nil {
+				item.Hash = hash
+			} else {
+				item.Error = err.Error()
+			}
 			items[canonical] = item
 			return
 		}
@@ -105,7 +111,7 @@ func List(cfg Config) ([]Item, error) {
 			if kind == "memory" && filepath.Ext(name) != ".md" {
 				continue
 			}
-			if kind == "hook" && !hookFile(name) {
+			if kind == "hook" && !HookFile(name) {
 				continue
 			}
 			if kind == "rule" && filepath.Ext(name) != ".md" && filepath.Ext(name) != ".rules" {
@@ -113,6 +119,17 @@ func List(cfg Config) ([]Item, error) {
 			}
 			add(filepath.Join(dir, name), kind, provider, scope, true, true)
 		}
+	}
+	addRuleTree := func(root, scope string) {
+		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if ext := filepath.Ext(path); ext == ".mdc" || ext == ".md" {
+				add(path, "rule", "Cursor", scope, true, true)
+			}
+			return nil
+		})
 	}
 	bundled := hermesBundled(cfg.HermesHome)
 	var skipSkills map[string]bool
@@ -161,6 +178,7 @@ func List(cfg Config) ([]Item, error) {
 		{under(cfg.ClaudeHome, "settings.json"), "hook", "Claude", scopeGlobalConfig, true, false},
 		{under(cfg.ClaudeHome, "settings.local.json"), "hook", "Claude", scopeGlobalConfig, true, false},
 		{under(cfg.CodexHome, "hooks.json"), "hook", "Codex", scopeGlobalConfig, true, false},
+		{under(cfg.CursorHome, "hooks.json"), "hook", "Cursor", scopeGlobalConfig, true, false},
 		{under(cfg.HermesHome, "config.yaml"), "hook", "Hermes", scopeGlobalConfig, false, false},
 		{under(cfg.HermesHome, "shell-hooks-allowlist.json"), "hook", "Hermes", scopeGlobalConfig, true, false},
 	} {
@@ -173,10 +191,13 @@ func List(cfg Config) ([]Item, error) {
 	addDir(under(cfg.CodexHome, "hooks"), "hook", "Codex", scopeGlobal)
 	addDir(under(cfg.HermesHome, "memories"), "memory", "Hermes", scopeGlobal)
 	addDir(under(cfg.HermesHome, "hooks"), "hook", "Hermes", scopeGlobal)
+	addDir(under(cfg.CursorHome, "hooks"), "hook", "Cursor", scopeGlobal)
 	addSkills(under(cfg.SharedHome, "skills"), "Shared", scopeGlobal, 0)
 	addSkills(under(cfg.ClaudeHome, "skills"), "Claude", scopeGlobal, 0)
 	addSkills(under(cfg.CodexHome, "skills"), "Codex", scopeGlobal, 0)
 	addSkills(under(cfg.HermesHome, "skills"), "Hermes", scopeGlobal, 0)
+	addSkills(under(cfg.CursorHome, "skills"), "Cursor", scopeGlobal, 0)
+	addSkills(under(cfg.CursorHome, "skills-cursor"), "Cursor", scopeGlobal, 0)
 	if external, disabled := hermesSkillConfig(cfg.HermesHome); len(external) > 0 {
 		skipSkills = disabled
 		for _, dir := range external {
@@ -184,22 +205,22 @@ func List(cfg Config) ([]Item, error) {
 		}
 		skipSkills = nil
 	}
-	for _, p := range installedPlugins(cfg.ClaudeHome) {
+	for _, p := range InstalledPlugins(cfg.ClaudeHome) {
 		scope := scopeGlobal
-		if p.projectPath != "" && p.scope != "user" {
-			scope = p.projectPath
+		if p.ProjectPath != "" && p.Scope != "user" {
+			scope = p.ProjectPath
 		}
-		name, _, _ := strings.Cut(p.key, "@")
-		for _, skill := range glob(filepath.Join(p.installPath, "skills", "*", "SKILL.md")) {
+		name, _, _ := strings.Cut(p.Key, "@")
+		for _, skill := range glob(filepath.Join(p.InstallPath, "skills", "*", "SKILL.md")) {
 			add(skill, "skill", "Claude", scope, false, false)
 			canonical, err := filepath.EvalSymlinks(skill)
 			if err != nil {
 				continue
 			}
 			if item, ok := items[canonical]; ok && item.Kind == "skill" {
-				item.Name, item.Plugin = name+":"+filepath.Base(filepath.Dir(skill)), p.key
-				if !p.enabled {
-					item.Off = "plugin " + p.key + " is not enabled"
+				item.Name, item.Plugin = name+":"+filepath.Base(filepath.Dir(skill)), p.Key
+				if !p.Enabled {
+					item.Off = "plugin " + p.Key + " is not enabled"
 				}
 				items[canonical] = item
 			}
@@ -232,6 +253,10 @@ func List(cfg Config) ([]Item, error) {
 			for _, spec := range []struct{ path, provider string }{{filepath.Join(".claude", "settings.json"), "Claude"}, {filepath.Join(".claude", "settings.local.json"), "Claude"}, {filepath.Join(".codex", "hooks.json"), "Codex"}, {filepath.Join(".codex", "config.toml"), "Codex"}} {
 				add(filepath.Join(dir, spec.path), "hook", spec.provider, dir+" config", true, false)
 			}
+			add(filepath.Join(dir, ".cursor", "hooks.json"), "hook", "Cursor", dir+" config", true, false)
+			addDir(filepath.Join(dir, ".cursor", "hooks"), "hook", "Cursor", dir)
+			addSkills(filepath.Join(dir, ".cursor", "skills"), "Cursor", dir, 0)
+			addRuleTree(filepath.Join(dir, ".cursor", "rules"), dir)
 			addDir(filepath.Join(dir, ".claude", "memory"), "memory", "Claude", dir)
 			addDir(filepath.Join(dir, ".claude", "hooks"), "hook", "Claude", dir)
 			addDir(filepath.Join(dir, ".codex", "hooks"), "hook", "Codex", dir)
@@ -248,6 +273,12 @@ func List(cfg Config) ([]Item, error) {
 			addDir(under(cfg.ClaudeHome, "projects", claudeProjectName(dir), "memory"), "memory", "Claude", dir)
 		}
 	}
+	for canonical, item := range items {
+		if item.Kind == "hook" && item.Name == "hooks.json" && item.Provider == "Cursor" && !item.Global && len(cursorHookCommands(item.Path)) == 0 {
+			item.Off = "no hooks in " + item.Path
+			items[canonical] = item
+		}
+	}
 	runBy := map[string][]string{}
 	for _, source := range []struct {
 		tool     string
@@ -256,6 +287,7 @@ func List(cfg Config) ([]Item, error) {
 	}{
 		{"Claude", []string{under(cfg.ClaudeHome, "settings.json"), under(cfg.ClaudeHome, "settings.local.json")}, jsonHookCommands},
 		{"Codex", []string{under(cfg.CodexHome, "hooks.json")}, jsonHookCommands},
+		{"Cursor", []string{under(cfg.CursorHome, "hooks.json")}, cursorHookCommands},
 		{"Hermes", []string{under(cfg.HermesHome, "config.yaml"), under(cfg.HermesHome, "shell-hooks-allowlist.json")}, nil},
 	} {
 		var commands []string
@@ -274,14 +306,20 @@ func List(cfg Config) ([]Item, error) {
 				markEmptyHookConfig(items, config, len(commands) == 0, source.configs[0])
 			}
 		}
-		for _, script := range commandScripts(commands) {
+		for _, script := range CommandScripts(commands) {
 			if !slices.Contains(runBy[script], source.tool) {
 				runBy[script] = append(runBy[script], source.tool)
 			}
 		}
 	}
+	for script, tools := range runBy {
+		if _, listed := items[script]; listed || !HookFile(filepath.Base(script)) {
+			continue
+		}
+		add(script, "hook", tools[0], scopeGlobal, true, false)
+	}
 	for canonical, item := range items {
-		if item.Kind != "hook" || !item.Global || !hookFile(item.Name) {
+		if item.Kind != "hook" || !item.Global || !HookFile(item.Name) {
 			continue
 		}
 		item.RunBy = runBy[canonical]
@@ -319,6 +357,8 @@ func shippedBy(cfg Config, hermesBundled map[string]bool, skill string) string {
 		return "Hermes"
 	case cfg.CodexHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.CodexHome, "skills", ".system")+string(filepath.Separator)):
 		return "Codex"
+	case cfg.CursorHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.CursorHome, "skills-cursor")+string(filepath.Separator)):
+		return "Cursor"
 	case cfg.ClaudeHome != "" && strings.HasPrefix(skill, filepath.Join(cfg.ClaudeHome, "skills", "synced")+string(filepath.Separator)):
 		return "claude.ai"
 	}
@@ -374,8 +414,39 @@ func jsonHookCommands(path string) []string {
 	return commands
 }
 
-// commandScripts resolves the absolute script paths named anywhere in hook commands.
-func commandScripts(commands []string) []string {
+// cursorHookCommands reads Cursor's hooks.json; relative script paths resolve from the file's folder, where Cursor runs user hooks.
+func cursorHookCommands(path string) []string {
+	var config struct {
+		Hooks map[string][]struct {
+			Command string `json:"command"`
+		} `json:"hooks"`
+	}
+	body, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(body, &config) != nil {
+		return nil
+	}
+	base := filepath.Dir(path)
+	var commands []string
+	for _, specs := range config.Hooks {
+		for _, spec := range specs {
+			commands = append(commands, resolveCursorCommand(base, spec.Command))
+		}
+	}
+	return commands
+}
+
+func resolveCursorCommand(base, command string) string {
+	fields := strings.Fields(command)
+	for i, field := range fields {
+		if strings.Contains(field, "/") && !filepath.IsAbs(field) && !strings.HasPrefix(field, "~") && !strings.HasPrefix(field, "$") {
+			fields[i] = filepath.Join(base, field)
+		}
+	}
+	return strings.Join(fields, " ")
+}
+
+// CommandScripts resolves the absolute script paths named anywhere in hook commands.
+func CommandScripts(commands []string) []string {
 	home, _ := os.UserHomeDir()
 	var scripts []string
 	for _, command := range commands {
@@ -448,7 +519,7 @@ func under(root string, parts ...string) string {
 	return filepath.Join(append([]string{root}, parts...)...)
 }
 
-func hookFile(name string) bool {
+func HookFile(name string) bool {
 	switch filepath.Ext(name) {
 	case ".sh", ".py", ".js", ".ts", ".bash":
 		return true
