@@ -54,9 +54,13 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 	if err != nil {
 		return out, err
 	}
-	out.State = "newer"
-	if out.VersionID == latest {
+	switch out.VersionID {
+	case 0:
+		out.State = "newer"
+	case latest:
 		out.State = "same"
+	default:
+		out.State = "older"
 	}
 	return out, nil
 }
@@ -116,6 +120,7 @@ func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
 	type pending struct {
 		item, workspace string
 		req             api.ActionRequest
+		refused         string
 	}
 	var todo []pending
 	err := func() error {
@@ -148,7 +153,11 @@ func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
 			if err != nil {
 				return err
 			}
-			todo = append(todo, pending{item.Name, ws.Name, api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: item.ID, WorkspaceID: ws.ID, DryRun: dryRun}})
+			t := pending{item: item.Name, workspace: ws.Name, req: api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: item.ID, WorkspaceID: ws.ID, DryRun: dryRun}}
+			if src.State == "older" {
+				t.refused = "edit location matches an earlier version; update this one by hand"
+			}
+			todo = append(todo, t)
 		}
 		return nil
 	}()
@@ -163,6 +172,12 @@ func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
 	})
 	out := []SourceUpdate{}
 	for _, t := range todo {
+		if t.refused != "" {
+			res := newResult(t.req)
+			res.Refused = t.refused
+			out = append(out, SourceUpdate{Item: t.item, Workspace: t.workspace, Result: res})
+			continue
+		}
 		res, err := e.UpdateFromSource(t.req)
 		if err != nil {
 			return out, err
@@ -305,6 +320,9 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 		if pl.refused != "" {
 			return e.finish(pl, req)
 		}
+	}
+	if src.State == "older" {
+		pl.warnings = append(pl.warnings, fmt.Sprintf("moves %s in %s back to an earlier version", item.Name, ws.Name))
 	}
 	if src.VersionID == 0 {
 		pl.ops = append([]op{{Kind: "save_version", Path: src.Path, Detail: fmt.Sprintf("save %s as a new version of %s", src.Path, item.Name)}}, pl.ops...)

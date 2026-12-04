@@ -3,6 +3,7 @@ package environment
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -348,5 +349,35 @@ func TestSetSourceRefusesALinkToAProjectedCopy(t *testing.T) {
 	res, err := f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: link, DryRun: true})
 	if err != nil || !strings.HasSuffix(res.Refused, "is a projected copy; point at the folder you edit") {
 		t.Fatalf("link to projected root: %+v %v", res, err)
+	}
+}
+
+func TestSourceMatchingAnEarlierVersionIsOlder(t *testing.T) {
+	f, ref, _, _, dir := sourcedGlobal(t)
+	original := string(releaseNotesFiles()[0].Content)
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), "# edited in the repo\n", 0o644)
+	upd := api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: ref.ItemID, WorkspaceID: f.global}
+	f.ok(f.env.UpdateFromSource(upd))
+	mustWrite(t, filepath.Join(dir, "SKILL.md"), original, 0o644)
+	item, _ := f.c.ItemInfo(ref.ItemID)
+	src, err := f.env.sourceStatus(item)
+	if err != nil || src.State != "older" || src.VersionID != ref.VersionID {
+		t.Fatalf("source back on v1: %+v %v", src, err)
+	}
+	if !behind(src, f.placement(ref.ItemID, f.global)) {
+		t.Fatal("placement on v2 not behind a source on v1")
+	}
+	dry := upd
+	dry.DryRun = true
+	res := f.ok(f.env.UpdateFromSource(dry))
+	if !slices.Contains(res.Warnings, "moves release-notes in Global back to an earlier version") {
+		t.Fatalf("warnings %+v", res.Warnings)
+	}
+	bulk, err := f.env.UpdateSources(false)
+	if err != nil || len(bulk) != 1 || bulk[0].Result.Refused != "edit location matches an earlier version; update this one by hand" {
+		t.Fatalf("update-sources %+v %v", bulk, err)
+	}
+	if p := f.placement(ref.ItemID, f.global); p.VersionID == ref.VersionID {
+		t.Fatal("update-sources moved the placement back")
 	}
 }

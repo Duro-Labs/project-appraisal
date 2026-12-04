@@ -36,3 +36,11 @@ test('catalog rows flag an unreadable edit location', () => {
   render(<ItemList rows={[item]} onSelect={() => {}} />);
   expect(screen.getByRole('button', { name: /y/ })).toHaveTextContent('unreadable');
 });
+
+test('catalog rows flag an edit location that matches an earlier version', () => {
+  const item = { ID: 7, Key: 'skill:z', Kind: 'skill', Name: 'z', Description: '', Tools: [], Versions: 2, Origins: [], Source: '/fixture/edit/z', SourceState: 'older', SourceError: '', Placements: [] };
+  render(<ItemList rows={[item]} onSelect={() => {}} />);
+  const row = screen.getByRole('button', { name: /z/ });
+  expect(row).toHaveTextContent('older in source');
+  expect(row).not.toHaveTextContent('newer in source');
+});

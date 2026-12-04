@@ -44,7 +44,7 @@ export function ItemPanel({ itemId, workspaces, onChanged }: { itemId: number; w
   </article>;
 }
 
-const sourceStates: Record<string, string> = { newer: 'newer than the catalog', same: 'matches the catalog', missing: 'missing' };
+const sourceStates: Record<string, string> = { newer: 'newer than the catalog', same: 'matches the catalog', missing: 'missing', older: 'matches an earlier catalog version' };
 
 function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; workspaces: Workspace[]; onAction: (r: ActionRequest) => void }) {
   const projects = workspaces.filter(w => !w.Global);
