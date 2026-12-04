@@ -374,7 +374,11 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 		}
 		pl = &plan{action: req.Action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}, placement: &catalog.PlacementChange{Placement: p, Projections: projections, Excludes: excludes}}
 	} else {
-		pl, err = e.project(req.Action, item, ws, p, true, options{files: src.Files})
+		if item.Kind == "hook" {
+			pl, err = e.hookSourcePlan(req.Action, item, ws, p, src)
+		} else {
+			pl, err = e.project(req.Action, item, ws, p, true, options{files: src.Files})
+		}
 		if err != nil {
 			return api.ActionResult{}, err
 		}

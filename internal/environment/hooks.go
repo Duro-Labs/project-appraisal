@@ -440,3 +440,96 @@ func (e *Env) projectHook(action string, item catalog.ItemInfo, ws catalog.Works
 	}
 	return pr.finish()
 }
+
+func retarget(command, oldResolved, newPath string) (string, bool) {
+	fields := strings.Fields(command)
+	changed := false
+	for i, token := range fields {
+		for _, path := range scriptTokens(token) {
+			resolved, err := filepath.EvalSymlinks(path)
+			if err != nil || resolved != oldResolved {
+				continue
+			}
+			quote := byte(0)
+			if len(token) >= 2 && (token[0] == '\'' || token[0] == '"') && token[len(token)-1] == token[0] {
+				quote = token[0]
+			}
+			if quote != 0 {
+				fields[i] = string(quote) + newPath + string(quote)
+			} else {
+				fields[i] = newPath
+			}
+			changed = true
+			break
+		}
+	}
+	return strings.Join(fields, " "), changed
+}
+
+func (e *Env) hookSourcePlan(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, src sourceRead) (*plan, error) {
+	want, err := filepath.EvalSymlinks(src.Path)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := e.Catalog.ConfigEntries(p.ID)
+	if err != nil {
+		return nil, err
+	}
+	pr := &hookPlanner{e: e, item: item, ws: ws, p: p, rows: rows, edits: map[string]*configEdit{},
+		pl: &plan{action: action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}}}
+	for i := range pr.rows {
+		row := &pr.rows[i]
+		if !row.Active || runsScript([]byte(row.Entry), want) {
+			continue
+		}
+		target, why := e.hookTarget(row.Tool, ws)
+		if why != "" {
+			pr.refuse("%s", why)
+			break
+		}
+		if row.Config != target.path {
+			pr.refuse("%s is not the %s hook config", row.Config, row.Tool)
+			break
+		}
+		var spec struct {
+			Command string `json:"command"`
+		}
+		if err := json.Unmarshal([]byte(row.Entry), &spec); err != nil {
+			pr.refuse("%s: %v", row.Config, err)
+			break
+		}
+		old := ""
+		for _, token := range scriptTokens(spec.Command) {
+			if resolved, err := filepath.EvalSymlinks(token); err == nil {
+				old = resolved
+				break
+			}
+		}
+		newCommand, changed := retarget(spec.Command, old, src.Path)
+		if old == "" || !changed {
+			pr.refuse("%s %s: cannot identify the script to retarget", row.Config, envfs.HookWhere(row.Event, row.Matcher))
+			break
+		}
+		newEntry, err := envfs.SetHookCommand([]byte(row.Entry), newCommand)
+		if err != nil {
+			pr.refuse("%s: %v", row.Config, err)
+			break
+		}
+		edit := pr.open(target)
+		if edit == nil {
+			break
+		}
+		edit.cur, err = envfs.ReplaceHookEntry(edit.cur, edit.schema, row.Event, row.Matcher, []byte(row.Entry), newEntry)
+		if errors.Is(err, envfs.ErrHookEntryMissing) {
+			pr.refuse("%s %s %s", row.Config, envfs.HookWhere(row.Event, row.Matcher), driftRefusal)
+			break
+		}
+		if err != nil {
+			pr.refuse("%s: %v", row.Config, err)
+			break
+		}
+		row.Entry = string(newEntry)
+		pr.pl.ops = append(pr.pl.ops, op{Kind: "replace_entry", Path: row.Config, Detail: envfs.HookWhere(row.Event, row.Matcher) + " · runs " + src.Path})
+	}
+	return pr.finish()
+}

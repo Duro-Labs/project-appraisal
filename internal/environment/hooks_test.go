@@ -3,6 +3,7 @@ package environment
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -191,4 +192,70 @@ func TestHookStaleConfigAbortsTheApply(t *testing.T) {
 		t.Fatal("the hand edit made meanwhile was lost")
 	}
 	_ = envfs.HooksNested
+}
+func TestHookUpdateFromSourceSavesAVersionWithoutWriting(t *testing.T) {
+	h, _, fmtHook := scannedHooks(t)
+	item := h.item("hook:fmt-guard.sh")
+	h.setSource(item, fmtHook)
+	h.ok(h.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item, Tools: []string{"Claude"}}))
+	settings := read(t, h.settings)
+	mustWrite(t, filepath.Join(h.repo, "hooks", "fmt-guard.sh"), "#!/bin/sh\necho edited\n", 0o755)
+	res := h.ok(h.env.UpdateFromSource(api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: item, WorkspaceID: h.global}))
+	if len(res.Changes) != 1 || res.Changes[0].Op != "save_version" || len(res.Backups) != 0 {
+		t.Fatalf("changes %+v backups %+v", res.Changes, res.Backups)
+	}
+	if read(t, h.settings) != settings {
+		t.Fatal("a script edit rewrote settings.json")
+	}
+	versions, _ := h.c.Versions(item)
+	if p := h.placement(item, h.global); len(versions) != 2 || p.VersionID != versions[1].ID {
+		t.Fatalf("placement %+v versions %+v", p, versions)
+	}
+}
+
+func TestHookUpdateFromSourceRetargetsAnEntryThatRunsAnotherCopy(t *testing.T) {
+	h, guard, _ := scannedHooks(t)
+	oldCopy := filepath.Join(h.homes.Claude, "hooks", "fmt-guard.sh")
+	if err := os.MkdirAll(filepath.Dir(oldCopy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, oldCopy, hookBody("fmt"), 0o755)
+	mustWrite(t, h.settings, claudeSettings(guard, "bash '"+oldCopy+"' session"), 0o644)
+	h.scan()
+	item := h.item("hook:fmt-guard.sh")
+	h.ok(h.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: item, Path: oldCopy}))
+	h.ok(h.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item, Tools: []string{"Claude"}}))
+	moved := h.script("fmt-guard.sh", "#!/bin/sh\necho moved\n")
+	h.setSource(item, moved)
+	h.ok(h.env.UpdateFromSource(api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: item, WorkspaceID: h.global}))
+	if want := claudeSettings(guard, "bash '"+moved+"' session"); read(t, h.settings) != want {
+		t.Fatalf("retarget wrote:\n%s", read(t, h.settings))
+	}
+	if d := h.drift(h.placement(item, h.global).ID); len(d) != 0 {
+		t.Fatalf("drift after retarget: %+v", d)
+	}
+}
+
+func TestHookChooseVersionIsRefused(t *testing.T) {
+	h, _, fmtHook := scannedHooks(t)
+	item := h.item("hook:fmt-guard.sh")
+	h.setSource(item, fmtHook)
+	h.ok(h.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item, Tools: []string{"Claude"}}))
+	p := h.placement(item, h.global)
+	res, err := h.env.ChooseVersion(api.ActionRequest{Action: api.ActionChooseVersion, ItemID: item, WorkspaceID: h.global, VersionID: p.VersionID})
+	if err != nil || res.Refused != "hook scripts run from their edit location; edit the script there and use Update from source" {
+		t.Fatalf("choose version: %+v %v", res, err)
+	}
+}
+
+func TestUpdateSourcesListsHookPlacements(t *testing.T) {
+	h, _, fmtHook := scannedHooks(t)
+	item := h.item("hook:fmt-guard.sh")
+	h.setSource(item, fmtHook)
+	h.ok(h.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item, Tools: []string{"Claude"}}))
+	mustWrite(t, filepath.Join(h.repo, "hooks", "fmt-guard.sh"), "#!/bin/sh\necho edited\n", 0o755)
+	got, err := h.env.UpdateSources(true)
+	if err != nil || len(got) != 1 || got[0].Item != "fmt-guard.sh" || got[0].Result.Refused != "" {
+		t.Fatalf("updates %+v %v", got, err)
+	}
 }

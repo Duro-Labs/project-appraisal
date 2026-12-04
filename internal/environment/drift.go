@@ -148,6 +148,9 @@ func (e *Env) ChooseVersion(req api.ActionRequest) (api.ActionResult, error) {
 	if err != nil {
 		return api.ActionResult{}, err
 	}
+	if item.Kind == "hook" {
+		return e.refuse(req, "hook scripts run from their edit location; edit the script there and use Update from source")
+	}
 	owner, err := e.Catalog.VersionOf(req.VersionID)
 	if errors.Is(err, catalog.ErrNotFound) || (err == nil && owner != item.ID) {
 		return api.ActionResult{}, badRequest("version %d is not a version of item %d", req.VersionID, item.ID)
