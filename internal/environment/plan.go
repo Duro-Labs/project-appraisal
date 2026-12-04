@@ -32,7 +32,10 @@ type plan struct {
 	overwriteDrift bool
 }
 
-var catalogOnly = map[string]bool{"save_version": true, "use_version": true}
+var catalogOnly = map[string]bool{
+	"save_version": true, "use_version": true, "claim_entry": true, "insert_entry": true,
+	"remove_entry": true, "replace_entry": true, "adopt_entry": true, "set_source": true,
+}
 
 func (e *Env) finish(p *plan, req api.ActionRequest) (api.ActionResult, error) {
 	res := api.ActionResult{

@@ -122,7 +122,7 @@ func (e *Env) activate(req api.ActionRequest, opts options) (api.ActionResult, e
 		return api.ActionResult{}, badRequest("no tools to project for")
 	}
 	p.State = "active"
-	pl, err := e.project(req.Action, item, ws, p, true, opts)
+	pl, err := e.placementPlan(req.Action, item, ws, p, true, opts)
 	if err != nil {
 		return api.ActionResult{}, err
 	}
@@ -151,7 +151,7 @@ func (e *Env) deactivate(req api.ActionRequest, opts options) (api.ActionResult,
 		return api.ActionResult{}, err
 	}
 	p.State = "inactive"
-	pl, err := e.project(api.ActionDeactivate, item, ws, p, false, opts)
+	pl, err := e.placementPlan(api.ActionDeactivate, item, ws, p, false, opts)
 	if err != nil {
 		return api.ActionResult{}, err
 	}

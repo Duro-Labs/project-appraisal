@@ -120,7 +120,7 @@ func (e *Env) removalRefusal(p *plan, o op, stops []string) string {
 	return ""
 }
 
-var changesPath = map[string]bool{"mkdir": true, "write": true, "replace": true, "link": true, "remove": true, "rmdir": true, "remove_tree": true, "copy_in": true}
+var changesPath = map[string]bool{"mkdir": true, "write": true, "replace": true, "link": true, "remove": true, "rmdir": true, "remove_tree": true, "copy_in": true, "config": true}
 
 func (e *Env) stops(p *plan) ([]string, error) {
 	stops := append([]string{}, p.stops...)
@@ -141,6 +141,13 @@ func (e *Env) stops(p *plan) ([]string, error) {
 func (e *Env) refuseLinked(o op, stops []string) error {
 	if !changesPath[o.Kind] {
 		return nil
+	}
+	if o.Kind == "config" {
+		parent := filepath.Dir(o.Path)
+		if info, err := os.Lstat(parent); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			target, _ := os.Readlink(parent)
+			return fmt.Errorf("%s %s: %s linked to %s: take over or unlink first", o.Kind, o.Path, parent, target)
+		}
 	}
 	if link, target, ok := e.linkedOnTheWay(filepath.Dir(o.Path), stops...); ok {
 		return fmt.Errorf("%s %s: %s linked to %s: take over or unlink first", o.Kind, o.Path, link, target)
@@ -164,6 +171,21 @@ func execute(o op) (string, error) {
 		return "", envfs.WriteLink(o.Path, o.Link)
 	case "remove":
 		return "", os.Remove(o.Path)
+	case "config":
+		st, err := envfs.Stat(o.Path)
+		if err != nil {
+			return "", err
+		}
+		if st.Type == "link" {
+			return "", fmt.Errorf("linked to %s: take over or unlink first", st.Link)
+		}
+		if o.SHA == "" && st.Type != "absent" || o.SHA != "" && (st.Type != "file" || st.SHA != o.SHA) {
+			return "", errors.New("changed since planning")
+		}
+		if o.Content == nil {
+			return "", os.Remove(o.Path)
+		}
+		return "", envfs.WriteFile(o.Path, o.Content, o.Mode)
 	case "rmdir":
 		err := os.Remove(o.Path)
 		if errors.Is(err, fs.ErrExist) {
@@ -174,7 +196,7 @@ func execute(o op) (string, error) {
 		return "", os.RemoveAll(o.Path)
 	case "exclude":
 		return "", envfs.SetBlock(o.Path, o.Lines)
-	case "save_version", "use_version":
+	case "save_version", "use_version", "claim_entry", "insert_entry", "remove_entry", "replace_entry", "adopt_entry", "set_source":
 		return "", nil
 	case "copy_in":
 		parent := filepath.Dir(o.Path)

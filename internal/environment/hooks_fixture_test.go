@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"appraisal/internal/api"
@@ -73,3 +74,57 @@ func read(t *testing.T, path string) string {
 }
 
 func hookBody(name string) string { return fmt.Sprintf("#!/bin/sh\n# %s\nexit 0\n", name) }
+
+const claudeHead = `{
+  "permissions": {
+    "allow": []
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "%s",
+            "timeout": 10
+          }
+        ]
+      }
+    ]`
+
+const claudeSessionStart = `,
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "%s"
+          }
+        ]
+      }
+    ]`
+
+const claudeTail = `
+  },
+  "theme": "dark"
+}
+`
+
+func claudeSettings(guard string, sessionStart ...string) string {
+	s := fmt.Sprintf(claudeHead, guard)
+	for _, c := range sessionStart {
+		s += fmt.Sprintf(claudeSessionStart, c)
+	}
+	return s + claudeTail
+}
+
+func codexHooks(commands ...string) string {
+	var entries []string
+	for _, c := range commands {
+		entries = append(entries, fmt.Sprintf("          {\n            \"type\": \"command\",\n            \"command\": \"%s\",\n            \"timeout\": 10\n          }", c))
+	}
+	return "{\n  \"description\": \"fixture guards\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n" +
+		strings.Join(entries, ",\n") + "\n        ]\n      }\n    ]\n  }\n}\n"
+}
