@@ -5,7 +5,7 @@ import type { CatalogItem } from '../api/types';
 import { stubApi } from '../test-api';
 import { CatalogView } from './CatalogView';
 
-const item = (over: Partial<CatalogItem>): CatalogItem => ({ ID: 1, Key: 'skill:release-notes', Kind: 'skill', Name: 'release-notes', Description: 'Draft release notes', Tools: ['Claude'], Versions: 1, Origins: [], Source: '', SourceState: '', Placements: [], ...over });
+const item = (over: Partial<CatalogItem>): CatalogItem => ({ ID: 1, Key: 'skill:release-notes', Kind: 'skill', Name: 'release-notes', Description: 'Draft release notes', Tools: ['Claude'], Versions: 1, Origins: [], Source: '', SourceState: '', SourceError: '', Placements: [], ...over });
 const rows = [item({}), item({ ID: 2, Key: 'hook:guard.sh', Kind: 'hook', Name: 'guard.sh', Description: 'Blocks history rewrites' }), item({ ID: 3, Key: 'rule:RULES.md#behavior', Kind: 'rule', Name: 'Behavior', Description: '' })];
 
 function renderView() {

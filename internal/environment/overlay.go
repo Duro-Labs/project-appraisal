@@ -147,7 +147,7 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 	if err != nil {
 		return detail, err
 	}
-	detail.Source, detail.SourceState, detail.SourceVersionID = src.Path, src.State, src.VersionID
+	detail.Source, detail.SourceState, detail.SourceError, detail.SourceVersionID = src.Path, src.State, src.Err, src.VersionID
 	placements, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: id})
 	if err != nil {
 		return detail, err

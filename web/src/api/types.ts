@@ -104,6 +104,7 @@ export interface CatalogItem {
   Origins: string[];
   Source: string;
   SourceState: string;
+  SourceError: string;
   Placements: PlacementSummary[];
 }
 export interface PlacementSummary {
@@ -170,6 +171,7 @@ export interface ItemDetail {
   Placements: Placement[];
   Source: string;
   SourceState: string;
+  SourceError: string;
   SourceVersionID: number /* int64 */;
 }
 export interface DiffRow {

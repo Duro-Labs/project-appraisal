@@ -3,6 +3,7 @@ package environment
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"appraisal/internal/api"
@@ -275,5 +276,42 @@ func TestUpdateSourcesSkipsPinnedPlacements(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(f.homes.Claude, "skills", "changelog", "SKILL.md")); string(got) != "# changelog v1\n" {
 		t.Fatalf("pinned placement updated: %q", got)
+	}
+}
+
+func TestUnreadableEditLocationIsReportedPerItem(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads folders without permission")
+	}
+	f, ref, _, _, dir := sourcedGlobal(t)
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	items, err := f.env.CatalogItems(catalog.ItemFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got api.CatalogItem
+	for _, it := range items {
+		if it.ID == ref.ItemID {
+			got = it
+		}
+	}
+	if got.SourceState != "unreadable" || !strings.Contains(got.SourceError, "permission denied") || got.Placements[0].Behind {
+		t.Fatalf("catalog item %+v", got)
+	}
+	detail, err := f.env.Item(ref.ItemID)
+	if err != nil || detail.SourceState != "unreadable" || !strings.Contains(detail.SourceError, "permission denied") {
+		t.Fatalf("detail %+v %v", detail, err)
+	}
+	res, err := f.env.UpdateFromSource(api.ActionRequest{Action: api.ActionUpdateFromSource, ItemID: ref.ItemID, WorkspaceID: f.global})
+	if err != nil || !strings.Contains(res.Refused, "permission denied") {
+		t.Fatalf("update %+v %v", res, err)
+	}
+	bulk, err := f.env.UpdateSources(true)
+	if err != nil || len(bulk) != 1 || !strings.Contains(bulk[0].Result.Refused, "permission denied") {
+		t.Fatalf("update-sources %+v %v", bulk, err)
 	}
 }

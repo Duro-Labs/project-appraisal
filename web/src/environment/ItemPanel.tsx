@@ -58,7 +58,9 @@ function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; wo
     <section className="edit-location"><label>Edit location<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
       <button onClick={() => onAction(request('set_source', { ItemID, Path: source }))}>Set edit location</button>
       {detail.Source && <button onClick={() => onAction(request('set_source', { ItemID, Path: '' }))}>Clear</button>}
-      {detail.Source && <p className="muted">Edit location: {sourceStates[detail.SourceState] ?? detail.SourceState}</p>}
+      {detail.Source && (detail.SourceState === 'unreadable'
+        ? <p role="alert">Edit location unreadable: {detail.SourceError}</p>
+        : <p className="muted">Edit location: {sourceStates[detail.SourceState] ?? detail.SourceState}</p>)}
     </section>
     {detail.Placements.length > 0 && <><h3>Placements</h3>{detail.Placements.map(p => <PlacementView key={p.ID} placement={p} detail={detail} global={workspaces.find(w => w.ID === p.WorkspaceID)?.Global ?? false} onAction={onAction} />)}</>}
     <section className="activate"><h3>Activate</h3>

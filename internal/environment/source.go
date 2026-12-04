@@ -16,6 +16,7 @@ import (
 type sourceRead struct {
 	Path      string
 	State     string
+	Err       string
 	Files     []catalog.File
 	Notes     []string
 	Digest    string
@@ -42,7 +43,8 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 		return out, nil
 	}
 	if err != nil {
-		return out, err
+		out.State, out.Err = "unreadable", err.Error()
+		return out, nil
 	}
 	out.Files, out.Notes, out.Digest = files, notes, catalog.Digest(files)
 	out.VersionID, err = e.Catalog.VersionByDigest(item.ID, out.Digest)
@@ -60,7 +62,7 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 }
 
 func behind(src sourceRead, p catalog.Placement) bool {
-	return src.State != "" && src.State != "missing" && (src.VersionID == 0 || src.VersionID != p.VersionID)
+	return src.State != "" && src.State != "missing" && src.State != "unreadable" && (src.VersionID == 0 || src.VersionID != p.VersionID)
 }
 
 type SourceUpdate struct {
@@ -84,7 +86,7 @@ func (e *Env) CatalogItems(filter catalog.ItemFilter) ([]api.CatalogItem, error)
 			if src, err = e.sourceStatus(catalog.ItemInfo{ID: it.ID, Key: it.Key, Kind: it.Kind, Name: it.Name, Tools: it.Tools}); err != nil {
 				return nil, err
 			}
-			it.Source, it.SourceState = src.Path, src.State
+			it.Source, it.SourceState, it.SourceError = src.Path, src.State, src.Err
 		}
 		placements, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: it.ID})
 		if err != nil {
@@ -131,7 +133,7 @@ func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
 				}
 				sources[item.ID] = src
 			}
-			if !behind(src, p) {
+			if !behind(src, p) && src.State != "unreadable" {
 				continue
 			}
 			ws, err := e.Catalog.WorkspaceInfo(p.WorkspaceID)
@@ -259,6 +261,8 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 		return e.refuse(req, item.Name+" has no edit location")
 	case src.State == "missing":
 		return e.refuse(req, "edit location "+src.Path+" has no SKILL.md")
+	case src.State == "unreadable":
+		return e.refuse(req, "edit location unreadable: "+src.Err)
 	case !behind(src, p):
 		return e.refuse(req, "already matches its edit location")
 	}

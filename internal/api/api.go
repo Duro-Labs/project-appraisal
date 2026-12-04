@@ -67,6 +67,7 @@ type CatalogItem struct {
 	Versions                     int
 	Origins                      []string
 	Source, SourceState          string
+	SourceError                  string
 	Placements                   []PlacementSummary
 }
 
@@ -123,6 +124,7 @@ type ItemDetail struct {
 	Bindings            []HookBinding
 	Placements          []Placement
 	Source, SourceState string
+	SourceError         string
 	SourceVersionID     int64
 }
 
