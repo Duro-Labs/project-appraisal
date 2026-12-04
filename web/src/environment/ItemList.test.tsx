@@ -13,3 +13,20 @@ test('items group by kind; absent catalog items cannot open', async () => {
   await userEvent.click(screen.getByRole('button', { name: /release-notes/ }));
   expect(onSelect).toHaveBeenCalledWith(1);
 });
+
+test('catalog rows show placements, source state and pins', () => {
+  const item = { ID: 4, Key: 'skill:create-pr', Kind: 'skill', Name: 'create-pr', Description: '', Tools: ['Claude'], Versions: 2, Origins: [], Source: '/fixture/edit/create-pr', SourceState: 'newer',
+    Placements: [{ WorkspaceID: 1, Workspace: 'Global', State: 'active', Follow: false, Behind: true }] };
+  render(<ItemList rows={[item]} onSelect={() => {}} />);
+  const row = screen.getByRole('button', { name: /create-pr/ });
+  expect(row).toHaveTextContent('Global');
+  expect(row).toHaveTextContent('newer in source');
+  expect(row).toHaveTextContent('pinned');
+});
+
+test('unplaced catalog rows say so', () => {
+  const item = { ID: 5, Key: 'skill:x', Kind: 'skill', Name: 'x', Description: '', Tools: [], Versions: 1, Origins: [], Source: '', SourceState: 'missing', Placements: [] };
+  render(<ItemList rows={[item]} onSelect={() => {}} />);
+  expect(screen.getByRole('button', { name: /x/ })).toHaveTextContent('not placed');
+  expect(screen.getByRole('button', { name: /x/ })).toHaveTextContent('source missing');
+});
