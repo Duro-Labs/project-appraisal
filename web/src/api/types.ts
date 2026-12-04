@@ -102,6 +102,16 @@ export interface CatalogItem {
   Tools: string[];
   Versions: number /* int */;
   Origins: string[];
+  Source: string;
+  SourceState: string;
+  Placements: PlacementSummary[];
+}
+export interface PlacementSummary {
+  WorkspaceID: number /* int64 */;
+  Workspace: string;
+  State: string;
+  Follow: boolean;
+  Behind: boolean;
 }
 export interface Source {
   ID: number /* int64 */;
@@ -158,6 +168,9 @@ export interface ItemDetail {
   FoundIn: FoundIn[];
   Bindings: HookBinding[];
   Placements: Placement[];
+  Source: string;
+  SourceState: string;
+  SourceVersionID: number /* int64 */;
 }
 export interface DiffRow {
   Op: string;
@@ -186,6 +199,9 @@ export const ActionAdoptDrift = "adopt_drift";
 export const ActionRevertDrift = "revert_drift";
 export const ActionTakeOver = "take_over";
 export const ActionRestoreBackup = "restore_backup";
+export const ActionSetSource = "set_source";
+export const ActionFollowSource = "follow_source";
+export const ActionUpdateFromSource = "update_from_source";
 export interface ActionRequest {
   Action: string;
   DryRun: boolean;
@@ -227,6 +243,8 @@ export interface Placement {
   Locations: string[];
   Paths: string[];
   Drift: DriftFile[];
+  Follow: boolean;
+  Behind: boolean;
 }
 export interface BackupPath {
   Path: string;

@@ -66,6 +66,15 @@ type CatalogItem struct {
 	Tools                        []string
 	Versions                     int
 	Origins                      []string
+	Source, SourceState          string
+	Placements                   []PlacementSummary
+}
+
+type PlacementSummary struct {
+	WorkspaceID    int64
+	Workspace      string
+	State          string
+	Follow, Behind bool
 }
 
 type Source struct {
@@ -108,11 +117,13 @@ type FoundIn struct {
 type HookBinding struct{ Tool, Workspace, Config, Event, Matcher, Entry, SourceLabel string }
 
 type ItemDetail struct {
-	Item       CatalogItem
-	Versions   []Version
-	FoundIn    []FoundIn
-	Bindings   []HookBinding
-	Placements []Placement
+	Item                CatalogItem
+	Versions            []Version
+	FoundIn             []FoundIn
+	Bindings            []HookBinding
+	Placements          []Placement
+	Source, SourceState string
+	SourceVersionID     int64
 }
 
 type DiffRow struct {
@@ -133,14 +144,17 @@ type Diff struct {
 }
 
 const (
-	ActionMakeGlobal    = "make_global"
-	ActionAddToProject  = "add_to_project"
-	ActionDeactivate    = "deactivate"
-	ActionChooseVersion = "choose_version"
-	ActionAdoptDrift    = "adopt_drift"
-	ActionRevertDrift   = "revert_drift"
-	ActionTakeOver      = "take_over"
-	ActionRestoreBackup = "restore_backup"
+	ActionMakeGlobal       = "make_global"
+	ActionAddToProject     = "add_to_project"
+	ActionDeactivate       = "deactivate"
+	ActionChooseVersion    = "choose_version"
+	ActionAdoptDrift       = "adopt_drift"
+	ActionRevertDrift      = "revert_drift"
+	ActionTakeOver         = "take_over"
+	ActionRestoreBackup    = "restore_backup"
+	ActionSetSource        = "set_source"
+	ActionFollowSource     = "follow_source"
+	ActionUpdateFromSource = "update_from_source"
 )
 
 type ActionRequest struct {
@@ -167,6 +181,7 @@ type Placement struct {
 	Workspace, State           string
 	Tools, Locations, Paths    []string
 	Drift                      []DriftFile
+	Follow, Behind             bool
 }
 
 type BackupPath struct{ Path, Before, After string }
