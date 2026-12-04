@@ -88,6 +88,35 @@ type Snapshot struct {
 	Excludes    []ExcludeRow
 	Takeovers   []Takeover
 	Entries     []ConfigEntry `json:",omitempty"`
+	SourceIDs   []int64       `json:",omitempty"`
+	Sources     []SourcePath  `json:",omitempty"`
+}
+
+type SourcePath struct {
+	ItemID int64
+	Path   string
+}
+
+func (c *Catalog) SnapshotSources(s *Snapshot, itemIDs []int64) error {
+	s.SourceIDs = nil
+	s.Sources = nil
+	for _, id := range itemIDs {
+		if slices.Contains(s.SourceIDs, id) {
+			continue
+		}
+		s.SourceIDs = append(s.SourceIDs, id)
+	}
+	slices.Sort(s.SourceIDs)
+	for _, id := range s.SourceIDs {
+		path, err := c.ItemSource(id)
+		if err != nil {
+			return err
+		}
+		if path != "" {
+			s.Sources = append(s.Sources, SourcePath{ItemID: id, Path: path})
+		}
+	}
+	return nil
 }
 
 type ItemInfo struct {
@@ -495,6 +524,16 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 	}
 	for _, t := range s.Takeovers {
 		if _, err := tx.Exec(`INSERT INTO catalog_takeovers(workspace_id, kind, at) VALUES(?,?,?)`, t.WorkspaceID, t.Kind, t.At); err != nil {
+			return err
+		}
+	}
+	for _, id := range s.SourceIDs {
+		if _, err := tx.Exec(`DELETE FROM catalog_item_sources WHERE item_id=?`, id); err != nil {
+			return err
+		}
+	}
+	for _, source := range s.Sources {
+		if _, err := tx.Exec(`INSERT INTO catalog_item_sources(item_id, path, set_at) VALUES(?,?,?)`, source.ItemID, source.Path, time.Now().Unix()); err != nil {
 			return err
 		}
 	}

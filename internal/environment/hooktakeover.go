@@ -155,6 +155,7 @@ func (e *Env) takeOverHooks(req api.ActionRequest) (api.ActionResult, error) {
 				return e.finish(pl, req)
 			}
 			path = firstScript[0]
+			pl.sourceIDs = append(pl.sourceIDs, id)
 			sourceOps = append(sourceOps, op{Kind: "set_source", Path: path, Detail: "edit location of " + claim.item.Name})
 		} else if len(firstScript) > 0 {
 			firstReal, firstErr := filepath.EvalSymlinks(firstScript[0])

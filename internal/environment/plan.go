@@ -23,6 +23,7 @@ type plan struct {
 	refused    string
 	keys       []catalog.PlacementKey
 	workspaces []int64
+	sourceIDs  []int64
 	stops      []string
 	commands   []string
 	commit     func() error

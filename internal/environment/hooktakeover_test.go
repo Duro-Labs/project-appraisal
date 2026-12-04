@@ -84,6 +84,9 @@ func TestHookTakeOverClaimsInPlaceAndNeverTurnsTheGuardsOff(t *testing.T) {
 	if _, err := h.c.Placement(h.item("hook:fmt-guard.sh"), h.global); err == nil {
 		t.Fatal("restore left the take-over's placement")
 	}
+	if src, _ := h.c.ItemSource(h.item("hook:no-squash-fixture.sh")); src != "" {
+		t.Fatalf("restore left the take-over's edit location %q", src)
+	}
 }
 
 func TestHookTakeOverRefusesAnUnscannedScript(t *testing.T) {

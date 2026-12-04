@@ -33,6 +33,9 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 	if err != nil {
 		return api.ActionResult{}, err
 	}
+	if err := e.Catalog.SnapshotSources(&snap, p.sourceIDs); err != nil {
+		return api.ActionResult{}, err
+	}
 	run, err := e.Backups.Begin(p.action, req, snap)
 	if err != nil {
 		return api.ActionResult{}, err
