@@ -42,11 +42,19 @@ func (c *Catalog) SourcedItems() (map[int64]bool, error) {
 	return out, rows.Err()
 }
 
-func (c *Catalog) UnderProjection(path string) (bool, error) {
-	var one int
-	err := c.db.QueryRow(`SELECT 1 FROM catalog_projections WHERE ?1 = root OR ?1 LIKE root || '/%' LIMIT 1`, path).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+func (c *Catalog) ProjectionRoots() ([]string, error) {
+	rows, err := c.db.Query(`SELECT DISTINCT root FROM catalog_projections ORDER BY root`)
+	if err != nil {
+		return nil, err
 	}
-	return err == nil, err
+	defer rows.Close()
+	var roots []string
+	for rows.Next() {
+		var root string
+		if err := rows.Scan(&root); err != nil {
+			return nil, err
+		}
+		roots = append(roots, root)
+	}
+	return roots, rows.Err()
 }

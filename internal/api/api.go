@@ -176,7 +176,7 @@ type ActionResult struct {
 	Warnings, Backups, Commands     []string
 }
 
-type DriftFile struct{ Path, Status string }
+type DriftFile struct{ Path, Status, Detail string }
 
 type Placement struct {
 	ID, WorkspaceID, VersionID int64

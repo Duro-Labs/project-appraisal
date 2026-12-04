@@ -20,9 +20,12 @@ import (
 func (e *Env) TakeOver(req api.ActionRequest) (api.ActionResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if req.Kind == "hook" {
+		return e.takeOverHooks(req)
+	}
 	pl := &plan{action: api.ActionTakeOver, workspaces: []int64{req.WorkspaceID}}
 	if req.Kind != "" && req.Kind != "skill" {
-		pl.refused = "only skills can be taken over in this phase"
+		pl.refused = "only skills and hooks can be taken over in this phase"
 		return e.finish(pl, req)
 	}
 	if req.WorkspaceID == 0 {

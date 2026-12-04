@@ -184,6 +184,9 @@ func (r *Run) Finish() error {
 	if err != nil {
 		return err
 	}
+	if err := r.store.Catalog.SnapshotSources(&after, r.before.SourceIDs); err != nil {
+		return err
+	}
 	dbAfter, err := json.Marshal(after)
 	if err != nil {
 		return err
@@ -447,6 +450,9 @@ func (s Store) PlanRestore(id string) (RestorePlan, error) {
 	if err != nil {
 		return plan, err
 	}
+	if err := s.Catalog.SnapshotSources(&now, before.SourceIDs); err != nil {
+		return plan, err
+	}
 	current, err := json.Marshal(now)
 	if err != nil {
 		return plan, err
@@ -507,6 +513,9 @@ func (s Store) restoreClaimed(id, claim string) (string, error) {
 	}
 	current, err := s.Catalog.SnapshotPlacements(before.Keys, before.Workspaces)
 	if err != nil {
+		return "", err
+	}
+	if err := s.Catalog.SnapshotSources(&current, before.SourceIDs); err != nil {
 		return "", err
 	}
 	encoded, err := json.Marshal(current)

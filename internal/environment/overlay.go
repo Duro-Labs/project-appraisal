@@ -56,6 +56,20 @@ func (e *Env) WorkspaceItems(workspaceID int64) ([]api.WorkspaceItem, error) {
 			if len(drift) > 0 {
 				row.State = "drift"
 			}
+			if row.Kind == "hook" {
+				entries, err := e.Catalog.ConfigEntries(p.ID)
+				if err != nil {
+					return nil, err
+				}
+				row.Paths = []string{}
+				for _, entry := range entries {
+					if entry.Active && !slices.Contains(row.Paths, entry.Config) {
+						row.Paths = append(row.Paths, entry.Config)
+					}
+				}
+				slices.Sort(row.Paths)
+				continue
+			}
 			projections, err := e.Catalog.Projections(p.ID)
 			if err != nil {
 				return nil, err
@@ -157,17 +171,30 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 		if err != nil {
 			return detail, err
 		}
-		projection, err := e.Catalog.Projections(p.ID)
-		if err != nil {
-			return detail, err
-		}
 		locations, roots := []string{}, []string{}
-		for _, row := range projection {
-			if !slices.Contains(locations, row.Location) {
-				locations = append(locations, row.Location)
+		if info.Kind == "hook" {
+			locations = slices.Clone(p.Tools)
+			entries, err := e.Catalog.ConfigEntries(p.ID)
+			if err != nil {
+				return detail, err
 			}
-			if !slices.Contains(roots, row.Root) {
-				roots = append(roots, row.Root)
+			for _, entry := range entries {
+				if entry.Active && !slices.Contains(roots, entry.Config) {
+					roots = append(roots, entry.Config)
+				}
+			}
+		} else {
+			projection, err := e.Catalog.Projections(p.ID)
+			if err != nil {
+				return detail, err
+			}
+			for _, row := range projection {
+				if !slices.Contains(locations, row.Location) {
+					locations = append(locations, row.Location)
+				}
+				if !slices.Contains(roots, row.Root) {
+					roots = append(roots, row.Root)
+				}
 			}
 		}
 		slices.Sort(locations)

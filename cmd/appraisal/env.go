@@ -92,6 +92,7 @@ func runEnv(args []string, env envEnv) error {
 	data := fs.String("data", env.DataDir, "data directory")
 	table := fs.String("locations", "", "location table file")
 	apply := fs.Bool("apply", false, "apply the change (default is a dry run)")
+	kind := fs.String("kind", "skill", "take-over: skill or hook")
 	cursorAnswer := fs.String("cursor-answer", "", "file holding Cursor's answer")
 	outFile := fs.String("out", "", "probe-finish: file to write the table to")
 	pos, err := parseInterleaved(fs, args[1:])
@@ -141,7 +142,7 @@ func runEnv(args []string, env envEnv) error {
 		if err != nil {
 			return err
 		}
-		return doAction(e, api.ActionRequest{Action: api.ActionTakeOver, Kind: "skill", WorkspaceID: id, DryRun: dry}, w)
+		return doAction(e, api.ActionRequest{Action: api.ActionTakeOver, Kind: *kind, WorkspaceID: id, DryRun: dry}, w)
 	case "backups":
 		runs, err := e.BackupRuns()
 		if err != nil {

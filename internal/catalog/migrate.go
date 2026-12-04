@@ -11,7 +11,20 @@ type migration struct {
 	sql     string
 }
 
-var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}}
+var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}, {5, schemaV5}}
+
+const schemaV5 = `
+CREATE TABLE catalog_config_entries (
+  id INTEGER PRIMARY KEY,
+  placement_id INTEGER NOT NULL REFERENCES catalog_placements(id),
+  tool TEXT NOT NULL, config TEXT NOT NULL, event TEXT NOT NULL, matcher TEXT NOT NULL DEFAULT '',
+  entry TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT '' CHECK (created IN ('','group','event','hooks','file')),
+  active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(placement_id, config, event, matcher, entry));
+CREATE UNIQUE INDEX catalog_config_entries_owner ON catalog_config_entries(config, event, matcher, entry) WHERE active=1;
+CREATE INDEX catalog_config_entries_placement ON catalog_config_entries(placement_id);
+`
 
 const schemaV2 = `
 ALTER TABLE catalog_sources ADD COLUMN counts TEXT NOT NULL DEFAULT '{}';

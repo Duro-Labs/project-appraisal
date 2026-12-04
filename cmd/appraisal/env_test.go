@@ -99,6 +99,19 @@ func TestEnvUpdateSourcesWithNothingToUpdate(t *testing.T) {
 	}
 }
 
+func TestEnvTakeOverHookKindFlag(t *testing.T) {
+	home := t.TempDir()
+	var out bytes.Buffer
+	env := envEnv{Home: home, DataDir: filepath.Join(t.TempDir(), "data"), Host: "h", Out: &out,
+		Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}}
+	if err := runEnv([]string{"take-over", "global", "--kind", "hook"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "refused: no unmanaged hook entries to take over\n" {
+		t.Fatalf("output: %q", out.String())
+	}
+}
+
 func TestEnvUpdateSourcesPrintsFinishedUpdatesBeforeAnError(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into read-only folders")

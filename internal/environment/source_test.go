@@ -408,3 +408,85 @@ func TestUpdateFromSourceOnInactivePlacementListsTheVersionSwitch(t *testing.T) 
 		t.Fatalf("placement %+v", p)
 	}
 }
+
+func TestSetSourceAcceptsAHookScriptThroughALinkedFolder(t *testing.T) {
+	h := newHookHome(t)
+	ref := h.hookItem("fmt-guard.sh", hookBody("fmt-guard.sh"))
+	path := h.script("fmt-guard.sh", hookBody("fmt-guard.sh"))
+	h.setSource(ref.ItemID, path)
+	if got, _ := h.c.ItemSource(ref.ItemID); got != path {
+		t.Fatalf("source = %q, want the linked path as given", got)
+	}
+	item, _ := h.c.ItemInfo(ref.ItemID)
+	s, err := h.env.sourceStatus(item)
+	if err != nil || s.State != "same" || s.VersionID != ref.VersionID {
+		t.Fatalf("status %+v %v", s, err)
+	}
+	mustWrite(t, filepath.Join(h.repo, "hooks", "fmt-guard.sh"), "#!/bin/sh\nexit 1\n", 0o755)
+	s, _ = h.env.sourceStatus(item)
+	if s.State != "newer" || len(s.Files) != 1 || s.Files[0].Path != "fmt-guard.sh" || s.Files[0].Mode != 0o755 {
+		t.Fatalf("edited script: %+v", s)
+	}
+	if err := os.Remove(filepath.Join(h.repo, "hooks", "fmt-guard.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ = h.env.sourceStatus(item); s.State != "missing" {
+		t.Fatalf("removed script: %+v", s)
+	}
+}
+
+func TestSetSourceRefusesAHookFolderOrMissingScript(t *testing.T) {
+	h := newHookHome(t)
+	ref := h.hookItem("fmt-guard.sh", hookBody("fmt-guard.sh"))
+	set := func(path string) string {
+		res, err := h.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: path, DryRun: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Refused
+	}
+	if got := set(h.scripts); got != h.scripts+" is not a hook script" {
+		t.Fatalf("folder: %q", got)
+	}
+	missing := filepath.Join(h.scripts, "absent.sh")
+	if got := set(missing); got != missing+" is missing" {
+		t.Fatalf("missing: %q", got)
+	}
+	readme := filepath.Join(h.repo, "hooks", "README.md")
+	mustWrite(t, readme, "# hooks\n", 0o644)
+	if got := set(readme); got != readme+" is not a hook script" {
+		t.Fatalf("readme: %q", got)
+	}
+}
+
+func TestSetSourceRefusesAProjectedCopyUnderALinkedHome(t *testing.T) {
+	f := newFixture(t)
+	real := filepath.Join(t.TempDir(), "claude-real")
+	if err := os.MkdirAll(filepath.Join(real, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(f.homes.Claude); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, f.homes.Claude); err != nil {
+		t.Fatal(err)
+	}
+	ref := f.skill("release-notes", releaseNotesFiles()...)
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Claude", "Cursor"}}))
+	copyPath := filepath.Join(real, "skills", "release-notes")
+	res, err := f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: copyPath, DryRun: true})
+	if err != nil || res.Refused != copyPath+" is a projected copy; point at the folder you edit" {
+		t.Fatalf("real path of a projected copy: %+v %v", res, err)
+	}
+}
+
+func TestUnderProjectionTreatsUnderscoresLiterally(t *testing.T) {
+	f := newFixture(t)
+	ref := f.skill("a_b", plainSkill("# a_b\n")...)
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Claude", "Cursor"}}))
+	other := filepath.Join(f.homes.Claude, "skills", "aXb", "nested")
+	projected, err := f.env.underProjection(other)
+	if err != nil || projected {
+		t.Fatalf("%s read as under a_b: %v %v", other, projected, err)
+	}
+}

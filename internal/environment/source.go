@@ -11,7 +11,11 @@ import (
 
 	"appraisal/internal/api"
 	"appraisal/internal/catalog"
+	"appraisal/internal/ingest"
+	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
+
+var errHookGone = errors.New("hook script is gone")
 
 type sourceRead struct {
 	Path      string
@@ -37,8 +41,12 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 	if err != nil {
 		return out, err
 	}
-	files, notes, err := readSourceRoot(path, previous)
-	if errors.Is(err, errSkillGone) || errors.Is(err, fs.ErrNotExist) {
+	read := readSourceRoot
+	if item.Kind == "hook" {
+		read = readHookSource
+	}
+	files, notes, err := read(path, previous)
+	if errors.Is(err, errSkillGone) || errors.Is(err, errHookGone) || errors.Is(err, fs.ErrNotExist) {
 		out.State = "missing"
 		return out, nil
 	}
@@ -71,6 +79,28 @@ func readSourceRoot(path string, previous []catalog.File) ([]catalog.File, []str
 		return nil, nil, err
 	}
 	return readRoot(resolved, previous)
+}
+
+func readHookSource(path string, previous []catalog.File) ([]catalog.File, []string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, errHookGone
+	}
+	name := filepath.Base(path)
+	if len(previous) == 1 {
+		name = previous[0].Path
+	}
+	f, err := ingest.DiskFile(name, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if f.Absent {
+		return nil, nil, fmt.Errorf("%s is too large to store", path)
+	}
+	return []catalog.File{f}, nil, nil
 }
 
 func behind(src sourceRead, p catalog.Placement) bool {
@@ -199,7 +229,7 @@ func (e *Env) SetSource(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, err
 	}
 	res := newResult(req)
-	if item.Kind != "skill" {
+	if item.Kind != "skill" && item.Kind != "hook" {
 		res.Refused = "edit locations for " + item.Kind + " items come in a later phase"
 		return res, nil
 	}
@@ -227,9 +257,24 @@ func (e *Env) SetSource(req api.ActionRequest) (api.ActionResult, error) {
 			res.Refused = path + " is a projected copy; point at the folder you edit"
 			return res, nil
 		}
-		if info, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil || !info.Mode().IsRegular() {
-			res.Refused = path + " has no SKILL.md"
-			return res, nil
+		if item.Kind == "skill" {
+			if info, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil || !info.Mode().IsRegular() {
+				res.Refused = path + " has no SKILL.md"
+				return res, nil
+			}
+		} else {
+			info, err := os.Stat(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				res.Refused = path + " is missing"
+				return res, nil
+			}
+			if err != nil {
+				return api.ActionResult{}, err
+			}
+			if !info.Mode().IsRegular() || !scan.HookFile(filepath.Base(path)) {
+				res.Refused = path + " is not a hook script"
+				return res, nil
+			}
 		}
 		res.Changes = append(res.Changes, api.Change{Op: "set_source", Path: path, Detail: "edit location of " + item.Name})
 	}
@@ -240,15 +285,28 @@ func (e *Env) SetSource(req api.ActionRequest) (api.ActionResult, error) {
 }
 
 func (e *Env) underProjection(path string) (bool, error) {
-	projected, err := e.Catalog.UnderProjection(path)
-	if projected || err != nil {
-		return projected, err
+	roots, err := e.Catalog.ProjectionRoots()
+	if err != nil {
+		return false, err
 	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil || resolved == path {
-		return false, nil
+	candidates := []string{path}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != path {
+		candidates = append(candidates, resolved)
 	}
-	return e.Catalog.UnderProjection(resolved)
+	for _, root := range roots {
+		variants := []string{root}
+		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
+			variants = append(variants, resolved)
+		}
+		for _, c := range candidates {
+			for _, r := range variants {
+				if c == r || strings.HasPrefix(c, r+string(filepath.Separator)) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }
 
 func (e *Env) FollowSource(req api.ActionRequest) (api.ActionResult, error) {
@@ -295,6 +353,9 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 	case src.State == "":
 		return e.refuse(req, item.Name+" has no edit location")
 	case src.State == "missing":
+		if item.Kind == "hook" {
+			return e.refuse(req, "edit location "+src.Path+" is missing")
+		}
 		return e.refuse(req, "edit location "+src.Path+" has no SKILL.md")
 	case src.State == "unreadable":
 		return e.refuse(req, "edit location unreadable: "+src.Err)
@@ -313,7 +374,11 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 		}
 		pl = &plan{action: req.Action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}, placement: &catalog.PlacementChange{Placement: p, Projections: projections, Excludes: excludes}}
 	} else {
-		pl, err = e.project(req.Action, item, ws, p, true, options{files: src.Files})
+		if item.Kind == "hook" {
+			pl, err = e.hookSourcePlan(req.Action, item, ws, p, src)
+		} else {
+			pl, err = e.project(req.Action, item, ws, p, true, options{files: src.Files})
+		}
 		if err != nil {
 			return api.ActionResult{}, err
 		}

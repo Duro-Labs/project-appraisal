@@ -15,7 +15,7 @@ test('lists runs and restores one that was not restored yet', async () => {
   const restored = within(table).getByRole('row', { name: /Make global/ });
   expect(restored).toHaveTextContent('restored by r3');
   expect(within(restored).getByRole('button', { name: 'Restore' })).toBeDisabled();
-  await userEvent.click(within(within(table).getByRole('row', { name: /Take over skills/ })).getByRole('button', { name: 'Restore' }));
+  await userEvent.click(within(within(table).getByRole('row', { name: /Take over/ })).getByRole('button', { name: 'Restore' }));
   expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'restore_backup', Run: 'r2', DryRun: true }));
 });
 

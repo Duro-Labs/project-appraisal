@@ -234,6 +234,7 @@ export interface ActionResult {
 export interface DriftFile {
   Path: string;
   Status: string;
+  Detail: string;
 }
 export interface Placement {
   ID: number /* int64 */;

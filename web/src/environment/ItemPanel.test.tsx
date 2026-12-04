@@ -13,7 +13,7 @@ const detail = (Kind: string) => ({
   Item: { ID: 7, Key: 'skill:release-notes', Kind, Name: 'release-notes', Description: '', Tools: ['Claude', 'Codex', 'Cursor'], Versions: 2, Origins: [], Source: '', SourceState: '', SourceError: '', Placements: [] },
   Source: '', SourceState: '', SourceError: '', SourceVersionID: 0,
   Versions: [version(1), version(2)], FoundIn: [], Bindings: [],
-  Placements: [{ ID: 9, WorkspaceID: 1, VersionID: 1, Workspace: 'Global', State: 'active', Follow: true, Behind: false, Tools: ['Claude'], Locations: ['claude'], Paths: ['/h/.claude/skills/release-notes'], Drift: [{ Path: '/h/.claude/skills/release-notes/SKILL.md', Status: 'changed' }] }],
+  Placements: [{ ID: 9, WorkspaceID: 1, VersionID: 1, Workspace: 'Global', State: 'active', Follow: true, Behind: false, Tools: ['Claude'], Locations: ['claude'], Paths: ['/h/.claude/skills/release-notes'], Drift: [{ Path: '/h/.claude/skills/release-notes/SKILL.md', Status: 'changed', Detail: '' }] }],
 });
 const dryRun = { Action: '', Refused: '', Run: '', BackupDir: '', DryRun: true, Changes: [], Warnings: [], Backups: [], Commands: [] };
 
@@ -81,4 +81,17 @@ test('an unreadable edit location shows its error and can still be cleared', asy
   expect(await screen.findByText('Edit location unreadable: open /fixture/edit/x/locked: permission denied')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
   expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'set_source', ItemID: 7, Path: '' }));
+});
+
+test('hooks show script actions and the drift location', async () => {
+  const hook = detail('hook');
+  hook.Item.Name = 'fmt-guard.sh';
+  hook.Placements[0] = { ...hook.Placements[0], Paths: ['/fixture/settings.json'], Drift: [{ Path: '/fixture/settings.json', Status: 'changed', Detail: 'PreToolUse Bash' }] };
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue(hook) };
+  render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
+  expect(await screen.findByRole('textbox', { name: 'Edit location (script)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Make global' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Add to project' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Placement in Global' })).toHaveTextContent('changed · PreToolUse Bash');
 });

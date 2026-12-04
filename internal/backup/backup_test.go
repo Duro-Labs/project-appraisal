@@ -465,3 +465,51 @@ func mustColumn(t *testing.T, s Store, column, run string) string {
 	}
 	return v
 }
+func TestSkillRunsStoreNoEntriesKeySoOlderRunsStillRestore(t *testing.T) {
+	s := newStore(t)
+	c := s.Catalog
+	src, _ := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
+	ref, _ := c.PutVersion(catalog.NewVersion{Key: "skill:release-notes", Kind: "skill", Name: "release-notes", Files: []catalog.File{{Path: "SKILL.md", Content: []byte("x")}}, Origin: catalog.Origin{SourceID: src, Path: "/x"}})
+	global, _ := c.GlobalWorkspace()
+	keys := []catalog.PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}
+	snap, _ := c.SnapshotPlacements(keys, nil)
+	run, _ := s.Begin("make_global", nil, snap)
+	if _, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "active", VersionID: ref.VersionID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	for _, col := range []string{"db_before", "db_after"} {
+		if strings.Contains(mustColumn(t, s, col, run.ID), "Entries") {
+			t.Fatalf("%s names Entries", col)
+		}
+	}
+	if _, err := s.Restore(run.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestoreOfAHookRunPutsItsEntryRowsBack(t *testing.T) {
+	s := newStore(t)
+	c := s.Catalog
+	src, _ := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
+	ref, _ := c.PutVersion(catalog.NewVersion{Key: "hook:a.sh", Kind: "hook", Name: "a.sh", Files: []catalog.File{{Path: "a.sh", Mode: 0o755, Content: []byte("x")}}, Origin: catalog.Origin{SourceID: src, Path: "/x"}})
+	global, _ := c.GlobalWorkspace()
+	keys := []catalog.PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}
+	snap, _ := c.SnapshotPlacements(keys, nil)
+	run, _ := s.Begin("make_global", nil, snap)
+	row := catalog.ConfigEntry{Tool: "Claude", Config: "/fixture/settings.json", Event: "Stop", Entry: `{"command":"/x"}`, Active: true}
+	if _, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "active", VersionID: ref.VersionID}, Entries: []catalog.ConfigEntry{row}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Restore(run.ID); err != nil {
+		t.Fatalf("restore of a run that created entry rows: %v", err)
+	}
+	if _, err := c.EntryOwner(row.Config, row.Event, row.Matcher, row.Entry); err != catalog.ErrNotFound {
+		t.Fatalf("entry still owned after restore: %v", err)
+	}
+}
