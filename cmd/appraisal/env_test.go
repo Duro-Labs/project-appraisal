@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"appraisal/internal/catalog"
 	"appraisal/internal/locations"
+	"appraisal/internal/store"
 	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
@@ -80,5 +83,84 @@ func TestEnvRefusesAnUnconfirmedTable(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "not confirmed") {
 		t.Fatalf("output:\n%s", out.String())
+	}
+}
+
+func TestEnvUpdateSourcesWithNothingToUpdate(t *testing.T) {
+	home := t.TempDir()
+	var out bytes.Buffer
+	env := envEnv{Home: home, DataDir: filepath.Join(t.TempDir(), "data"), Host: "h", Out: &out,
+		Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}}
+	if err := runEnv([]string{"update-sources"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "nothing follows a newer edit location\n" {
+		t.Fatalf("output:\n%s", out.String())
+	}
+}
+
+func TestEnvUpdateSourcesPrintsFinishedUpdatesBeforeAnError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into read-only folders")
+	}
+	home := t.TempDir()
+	homes := locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}
+	for _, name := range []string{"a-skill", "b-skill"} {
+		skill := filepath.Join(homes.Claude, "skills", name, "SKILL.md")
+		os.MkdirAll(filepath.Dir(skill), 0o755)
+		os.WriteFile(skill, []byte("# "+name+"\n"), 0o644)
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	table := filepath.Join(t.TempDir(), "locations.json")
+	os.WriteFile(table, []byte(`{"Locations":[{"ID":"claude","Kind":"skill","Scope":"global","Dir":"{claude}/skills","Tools":["Claude","Cursor"],"Confirmed":true}]}`), 0o644)
+	var out bytes.Buffer
+	cat := catalogEnv{Home: home, DataDir: data, Host: "h", CodexHome: homes.Codex, Out: &out,
+		Scan: scan.Config{ClaudeHome: homes.Claude, CodexHome: homes.Codex, CursorHome: homes.Cursor, SharedHome: homes.Agents}}
+	if err := runCatalog([]string{"scan", "--no-sessions", "--no-set-repos"}, cat); err != nil {
+		t.Fatal(err)
+	}
+	env := envEnv{Home: home, DataDir: data, Host: "h", Homes: homes, Out: &out}
+	if err := runEnv([]string{"take-over", "global", "--locations", table, "--apply"}, env); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(data, "appraisal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := catalog.Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := c.Items(catalog.ItemFilter{Kind: "skill"})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("items %+v %v", items, err)
+	}
+	for _, it := range items {
+		dir := filepath.Join(home, "edit", it.Name)
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("# "+it.Name+" edited\n"), 0o644)
+		if err := c.SetItemSource(it.ID, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+	for _, it := range items {
+		if err := runEnv([]string{"action", fmt.Sprintf(`{"Action":"make_global","ItemID":%d,"Tools":["Claude"]}`, it.ID), "--locations", table, "--apply"}, env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked := filepath.Join(homes.Claude, "skills", "b-skill")
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	out.Reset()
+	err = runEnv([]string{"update-sources", "--locations", table, "--apply"}, env)
+	if err == nil {
+		t.Fatalf("no error from the failing update:\n%s", out.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "a-skill  Global  ") || strings.TrimPrefix(lines[0], "a-skill  Global  ") == "" {
+		t.Fatalf("output before the error:\n%s", out.String())
 	}
 }

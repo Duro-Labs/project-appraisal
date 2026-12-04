@@ -44,13 +44,24 @@ export function ItemPanel({ itemId, workspaces, onChanged }: { itemId: number; w
   </article>;
 }
 
+const sourceStates: Record<string, string> = { newer: 'newer than the catalog', same: 'matches the catalog', missing: 'missing', older: 'matches an earlier catalog version' };
+
 function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; workspaces: Workspace[]; onAction: (r: ActionRequest) => void }) {
   const projects = workspaces.filter(w => !w.Global);
   const [tools, setTools] = useState<string[]>(detail.Item.Tools);
   const [project, setProject] = useState(projects[0]?.ID || 0);
   const ItemID = detail.Item.ID;
   const toggle = (tool: string, on: boolean) => setTools(current => detail.Item.Tools.filter(t => t === tool ? on : current.includes(t)));
+  const [source, setSource] = useState(detail.Source);
+  useEffect(() => setSource(detail.Source), [ItemID, detail.Source]);
   return <>
+    <section className="edit-location"><label>Edit location<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
+      <button onClick={() => onAction(request('set_source', { ItemID, Path: source }))}>Set edit location</button>
+      {detail.Source && <button onClick={() => onAction(request('set_source', { ItemID, Path: '' }))}>Clear</button>}
+      {detail.Source && (detail.SourceState === 'unreadable'
+        ? <p role="alert">Edit location unreadable: {detail.SourceError}</p>
+        : <p className="muted">Edit location: {sourceStates[detail.SourceState] ?? detail.SourceState}</p>)}
+    </section>
     {detail.Placements.length > 0 && <><h3>Placements</h3>{detail.Placements.map(p => <PlacementView key={p.ID} placement={p} detail={detail} global={workspaces.find(w => w.ID === p.WorkspaceID)?.Global ?? false} onAction={onAction} />)}</>}
     <section className="activate"><h3>Activate</h3>
       <fieldset><legend>Tools</legend>{detail.Item.Tools.map(tool => <label key={tool}><input type="checkbox" checked={tools.includes(tool)} onChange={e => toggle(tool, e.target.checked)} />{tool}</label>)}</fieldset>
@@ -68,6 +79,9 @@ function PlacementView({ placement: p, detail, global, onAction }: { placement: 
   return <section aria-label={`Placement in ${p.Workspace}`} className="placement"><h4>{p.Workspace} · {stateLabel(p)} · {shortSha(digest)}</h4>
     <p className="muted">{p.Tools.join(' + ')}</p>
     <ul>{p.Paths.map(path => <li key={path}>{path}</li>)}{p.Drift.map(d => <li key={d.Path}>Drift: {d.Status} {d.Path}</li>)}</ul>
+    {!p.Follow && <span className="badge">pinned</span>}
+    {p.Behind && <button onClick={() => onAction(request('update_from_source', at))}>Update from source</button>}
+    {!p.Follow && <button onClick={() => onAction(request('follow_source', at))}>Follow source</button>}
     {(p.State === 'active' || p.State === 'drift') && <button onClick={() => onAction(request('deactivate', at))}>Deactivate</button>}
     {p.State === 'inactive' && <button onClick={() => onAction(global ? request('make_global', { ItemID: at.ItemID, Tools: p.Tools }) : request('add_to_project', { ...at, Tools: p.Tools }))}>Activate</button>}
     {p.Drift.length > 0 && <><button onClick={() => onAction(request('adopt_drift', at))}>Adopt drift</button><button onClick={() => onAction(request('revert_drift', at))}>Revert drift</button></>}

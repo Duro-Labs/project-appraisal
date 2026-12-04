@@ -139,6 +139,15 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 		return detail, err
 	}
 	detail.Placements = []api.Placement{}
+	info, err := e.Catalog.ItemInfo(id)
+	if err != nil {
+		return detail, err
+	}
+	src, err := e.sourceStatus(info)
+	if err != nil {
+		return detail, err
+	}
+	detail.Source, detail.SourceState, detail.SourceError, detail.SourceVersionID = src.Path, src.State, src.Err, src.VersionID
 	placements, err := e.Catalog.Placements(catalog.PlacementFilter{ItemID: id})
 	if err != nil {
 		return detail, err
@@ -171,7 +180,7 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 		if state == "active" && len(drift) > 0 {
 			state = "drift"
 		}
-		detail.Placements = append(detail.Placements, api.Placement{ID: p.ID, WorkspaceID: ws.ID, VersionID: p.VersionID, Workspace: ws.Name, State: state, Tools: p.Tools, Locations: locations, Paths: roots, Drift: drift})
+		detail.Placements = append(detail.Placements, api.Placement{ID: p.ID, WorkspaceID: ws.ID, VersionID: p.VersionID, Workspace: ws.Name, State: state, Tools: p.Tools, Locations: locations, Paths: roots, Drift: drift, Follow: !p.Pinned, Behind: behind(src, p)})
 	}
 	detail.FoundIn = []api.FoundIn{}
 	workspaces, err := e.Catalog.Workspaces()

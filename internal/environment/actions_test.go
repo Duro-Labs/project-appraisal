@@ -227,3 +227,12 @@ func TestRestoreRefusesRunsThatCannotBeRestored(t *testing.T) {
 		})
 	}
 }
+
+func TestDoRoutesSourceActions(t *testing.T) {
+	f := newFixture(t)
+	for _, action := range []string{api.ActionSetSource, api.ActionFollowSource, api.ActionUpdateFromSource} {
+		if _, err := f.env.Do(api.ActionRequest{Action: action}); err != nil && strings.Contains(err.Error(), "unknown action") {
+			t.Fatalf("%s not routed: %v", action, err)
+		}
+	}
+}

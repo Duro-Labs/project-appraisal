@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -421,4 +422,46 @@ func TestGetUnknownRunIsNotFound(t *testing.T) {
 	if _, err := newStore(t).Get("20261203T000000Z-000000"); !errors.Is(err, catalog.ErrNotFound) {
 		t.Fatalf("unknown run: %v", err)
 	}
+}
+
+func TestRestoreOfARunStoredBeforePinsExistedKeepsThePlacementFollowing(t *testing.T) {
+	s := newStore(t)
+	c := s.Catalog
+	src, _ := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
+	ref, _ := c.PutVersion(catalog.NewVersion{Key: "skill:release-notes", Kind: "skill", Name: "release-notes", Files: []catalog.File{{Path: "SKILL.md", Content: []byte("x")}}, Origin: catalog.Origin{SourceID: src, Path: "/x"}})
+	global, _ := c.GlobalWorkspace()
+	id, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "active", VersionID: ref.VersionID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []catalog.PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}
+	snap, _ := c.SnapshotPlacements(keys, nil)
+	run, _ := s.Begin("remove", nil, snap)
+	if _, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ID: id, ItemID: ref.ItemID, WorkspaceID: global, State: "inactive", VersionID: ref.VersionID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	pre4a := regexp.MustCompile(`,"(Follow|Pinned)":(true|false)`)
+	if _, err := s.db().Exec(`UPDATE catalog_backup_runs SET db_before=?, db_after=? WHERE run=?`,
+		pre4a.ReplaceAllString(mustColumn(t, s, "db_before", run.ID), ""), pre4a.ReplaceAllString(mustColumn(t, s, "db_after", run.ID), ""), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Restore(run.ID); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.Placement(ref.ItemID, global)
+	if err != nil || p.State != "active" || p.Pinned {
+		t.Fatalf("restored placement %+v, %v", p, err)
+	}
+}
+
+func mustColumn(t *testing.T, s Store, column, run string) string {
+	t.Helper()
+	var v string
+	if err := s.db().QueryRow(`SELECT `+column+` FROM catalog_backup_runs WHERE run=?`, run).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

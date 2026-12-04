@@ -60,7 +60,7 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 		if err := e.refuseLinked(o, stops); err != nil {
 			return fail(err)
 		}
-		if o.Kind != "save_version" {
+		if !catalogOnly[o.Kind] {
 			if err := run.Keep(o.Path); err != nil {
 				return fail(fmt.Errorf("back up %s: %w", o.Path, err))
 			}
@@ -174,7 +174,7 @@ func execute(o op) (string, error) {
 		return "", os.RemoveAll(o.Path)
 	case "exclude":
 		return "", envfs.SetBlock(o.Path, o.Lines)
-	case "save_version":
+	case "save_version", "use_version":
 		return "", nil
 	case "copy_in":
 		parent := filepath.Dir(o.Path)

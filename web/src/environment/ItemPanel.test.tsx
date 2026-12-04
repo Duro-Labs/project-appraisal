@@ -10,9 +10,10 @@ const workspaces = [
 ];
 const version = (ID: number) => ({ ID, Digest: `${ID}`.repeat(64).slice(0, 64), CreatedAt: '2026-12-01T00:00:00Z', Notes: [], Files: [], Origins: [] });
 const detail = (Kind: string) => ({
-  Item: { ID: 7, Key: 'skill:release-notes', Kind, Name: 'release-notes', Description: '', Tools: ['Claude', 'Codex', 'Cursor'], Versions: 2, Origins: [] },
+  Item: { ID: 7, Key: 'skill:release-notes', Kind, Name: 'release-notes', Description: '', Tools: ['Claude', 'Codex', 'Cursor'], Versions: 2, Origins: [], Source: '', SourceState: '', SourceError: '', Placements: [] },
+  Source: '', SourceState: '', SourceError: '', SourceVersionID: 0,
   Versions: [version(1), version(2)], FoundIn: [], Bindings: [],
-  Placements: [{ ID: 9, WorkspaceID: 1, VersionID: 1, Workspace: 'Global', State: 'active', Tools: ['Claude'], Locations: ['claude'], Paths: ['/h/.claude/skills/release-notes'], Drift: [{ Path: '/h/.claude/skills/release-notes/SKILL.md', Status: 'changed' }] }],
+  Placements: [{ ID: 9, WorkspaceID: 1, VersionID: 1, Workspace: 'Global', State: 'active', Follow: true, Behind: false, Tools: ['Claude'], Locations: ['claude'], Paths: ['/h/.claude/skills/release-notes'], Drift: [{ Path: '/h/.claude/skills/release-notes/SKILL.md', Status: 'changed' }] }],
 });
 const dryRun = { Action: '', Refused: '', Run: '', BackupDir: '', DryRun: true, Changes: [], Warnings: [], Backups: [], Commands: [] };
 
@@ -36,4 +37,48 @@ test('kinds without projection say so', async () => {
   render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
   expect(await screen.findByText('Actions for rules arrive in a later phase.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Make global' })).toBeNull();
+});
+
+test('skills can set an edit location', async () => {
+  const action = vi.fn().mockResolvedValue(dryRun);
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue(detail('skill')), action };
+  render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Edit location' }), '/fixture/edit/x');
+  await userEvent.click(screen.getByRole('button', { name: 'Set edit location' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'set_source', ItemID: 7, Path: '/fixture/edit/x', DryRun: true }));
+  expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+});
+
+test('a set edit location can be cleared and shows its state', async () => {
+  const action = vi.fn().mockResolvedValue(dryRun);
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue({ ...detail('skill'), Source: '/fixture/edit/x', SourceState: 'newer' }), action };
+  render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
+  expect(await screen.findByText('Edit location: newer than the catalog')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Edit location' })).toHaveValue('/fixture/edit/x');
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'set_source', ItemID: 7, Path: '' }));
+});
+
+test('behind or pinned placements offer source actions', async () => {
+  const action = vi.fn().mockResolvedValue(dryRun);
+  const d = detail('skill');
+  d.Placements[0] = { ...d.Placements[0], Behind: true, Follow: false };
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue(d), action };
+  render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
+  const placement = await screen.findByRole('region', { name: 'Placement in Global' });
+  expect(placement).toHaveTextContent('pinned');
+  await userEvent.click(within(placement).getByRole('button', { name: 'Update from source' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'update_from_source', ItemID: 7, WorkspaceID: 1 }));
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(within(placement).getByRole('button', { name: 'Follow source' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'follow_source', ItemID: 7, WorkspaceID: 1 }));
+});
+
+test('an unreadable edit location shows its error and can still be cleared', async () => {
+  const action = vi.fn().mockResolvedValue(dryRun);
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue({ ...detail('skill'), Source: '/fixture/edit/x', SourceState: 'unreadable', SourceError: 'open /fixture/edit/x/locked: permission denied' }), action };
+  render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
+  expect(await screen.findByText('Edit location unreadable: open /fixture/edit/x/locked: permission denied')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'set_source', ItemID: 7, Path: '' }));
 });
