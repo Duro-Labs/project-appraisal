@@ -114,7 +114,7 @@ func (e *Env) hookDrift(p catalog.Placement) ([]api.DriftFile, error) {
 		err     error
 	}
 	opened := map[string]config{}
-	var out []api.DriftFile
+	out := []api.DriftFile{}
 	for _, row := range rows {
 		if !row.Active {
 			continue

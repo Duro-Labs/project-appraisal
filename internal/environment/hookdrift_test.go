@@ -20,7 +20,7 @@ func claimedFmt(t *testing.T) (*hookHome, int64, string, string, string) {
 func TestHookDriftStatuses(t *testing.T) {
 	h, item, guard, fmtHook, clean := claimedFmt(t)
 	p := h.placement(item, h.global)
-	if d := h.drift(p.ID); len(d) != 0 {
+	if d := h.drift(p.ID); d == nil || len(d) != 0 {
 		t.Fatalf("fresh claim drifts: %+v", d)
 	}
 	check := func(label, body, want string) {
