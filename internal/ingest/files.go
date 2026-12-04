@@ -10,6 +10,10 @@ import (
 
 var MaxBlob int64 = 16 << 20
 
+func DiskFile(name, path string) (catalog.File, error) {
+	return diskFile(name, path)
+}
+
 func diskFile(name, filePath string) (catalog.File, error) {
 	info, err := os.Lstat(filePath)
 	if err != nil {
