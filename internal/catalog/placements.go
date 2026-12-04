@@ -77,6 +77,7 @@ type PlacementChange struct {
 	Placement   Placement
 	Projections []Projection
 	Excludes    []Exclude
+	Entries     []ConfigEntry
 }
 
 type Snapshot struct {
@@ -86,6 +87,7 @@ type Snapshot struct {
 	Projections []Projection
 	Excludes    []ExcludeRow
 	Takeovers   []Takeover
+	Entries     []ConfigEntry `json:",omitempty"`
 }
 
 type ItemInfo struct {
@@ -180,6 +182,17 @@ func (c *Catalog) SavePlacement(ch PlacementChange) (int64, error) {
 	}
 	if err != nil {
 		return 0, err
+	}
+	if ch.Entries != nil {
+		if _, err := tx.Exec(`DELETE FROM catalog_config_entries WHERE placement_id=?`, id); err != nil {
+			return 0, err
+		}
+		for _, entry := range ch.Entries {
+			entry.PlacementID = id
+			if err := insertConfigEntry(tx, entry); err != nil {
+				return 0, err
+			}
+		}
 	}
 	if _, err := tx.Exec(`DELETE FROM catalog_projections WHERE placement_id=?`, id); err != nil {
 		return 0, err
@@ -348,6 +361,15 @@ func (c *Catalog) SnapshotPlacements(keys []PlacementKey, workspaces []int64) (S
 	}
 	slices.SortFunc(s.Placements, func(a, b Placement) int { return int(a.ID - b.ID) })
 	for _, p := range s.Placements {
+		entryRows, err := tx.Query(`SELECT `+configEntryColumns+` FROM catalog_config_entries WHERE placement_id=? ORDER BY id`, p.ID)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		entries, err := scanConfigEntries(entryRows)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		s.Entries = append(s.Entries, entries...)
 		rows, err := tx.Query(`SELECT `+projectionColumns+` FROM catalog_projections WHERE placement_id=?`, p.ID)
 		if err != nil {
 			return Snapshot{}, err
@@ -434,7 +456,7 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 		if err != nil {
 			return err
 		}
-		for _, stmt := range []string{`DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
+		for _, stmt := range []string{`DELETE FROM catalog_config_entries WHERE placement_id=?`, `DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
 			if _, err := tx.Exec(stmt, id); err != nil {
 				return err
 			}
@@ -452,6 +474,11 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 		}
 		if _, err := tx.Exec(`INSERT INTO catalog_placements(id, item_id, workspace_id, state, version_id, tools, updated_at, follow) VALUES(?,?,?,?,?,?,?,?)`,
 			p.ID, p.ItemID, p.WorkspaceID, p.State, p.VersionID, tools, p.UpdatedAt, !p.Pinned); err != nil {
+			return err
+		}
+	}
+	for _, entry := range s.Entries {
+		if err := insertConfigEntry(tx, entry); err != nil {
 			return err
 		}
 	}
