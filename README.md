@@ -15,3 +15,5 @@ Reads `~/.claude/projects` plus any archived copies unpacked to `<data>/archives
 Optional Obsidian Vault connector following the [hoard](https://github.com/Duro-Labs/hoard) layout: it groups non-code sessions by Vault subject folder and links sessions that wrote the same Vault note. The root comes from `--vault <root>`, `APPRAISAL_VAULT=<root>`, or hoard's `HOARD_VAULT_ROOT`; off by default. Only session cards (prompt excerpts, file names, branch) are sent to TypeSafe JEV; the key comes from `TYPESAFE_API_KEY` or Hermes's `.env`.
 
 Token counts are usage as recorded by each tool, deduplicated per API request. They are not a bill: cost (phase 2) is applied later per model and plan.
+
+`agent-inventory/` is a standalone Go module holding the scanner behind the Memory, Rules, Skills and Hooks tabs. Run on its own, it writes one machine's whole agent setup to a JSON file for comparing or merging across machines and developers; see its README.

@@ -1,4 +1,4 @@
-package artifact
+package scan
 
 import (
 	"os"
@@ -110,6 +110,15 @@ func gitCheckout(dir string) *checkout {
 		}
 	}
 	return &checkout{common: canonicalDir(common), root: dir}
+}
+
+// Checkout reports the git checkout holding path: its root and the repo's shared .git directory.
+func Checkout(path string) (root, gitCommon string, ok bool) {
+	repo := checkoutOf(path, map[string]*checkout{})
+	if repo == nil {
+		return "", "", false
+	}
+	return repo.root, repo.common, true
 }
 
 func canonicalDir(dir string) string {
