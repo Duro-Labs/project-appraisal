@@ -26,6 +26,12 @@ func (e *Env) Do(req api.ActionRequest) (api.ActionResult, error) {
 		return e.Restore(req)
 	case api.ActionTakeOver:
 		return e.TakeOver(req)
+	case api.ActionSetSource:
+		return e.SetSource(req)
+	case api.ActionFollowSource:
+		return e.FollowSource(req)
+	case api.ActionUpdateFromSource:
+		return e.UpdateFromSource(req)
 	default:
 		return api.ActionResult{}, badRequest("unknown action %q", req.Action)
 	}

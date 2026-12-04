@@ -24,3 +24,12 @@ func (c *Catalog) ItemSource(itemID int64) (string, error) {
 	}
 	return path, err
 }
+
+func (c *Catalog) UnderProjection(path string) (bool, error) {
+	var one int
+	err := c.db.QueryRow(`SELECT 1 FROM catalog_projections WHERE ?1 = root OR ?1 LIKE root || '/%' LIMIT 1`, path).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
