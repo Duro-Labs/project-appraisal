@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function apply(page: Page, name: string, expectChange: string) {
   const dialog = page.getByRole('dialog', { name: `Review: ${name}` });
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect.poll(() => dialog.evaluate(element => element.matches(':modal'))).toBe(true);
   await expect(dialog.getByRole('list', { name: 'Changes' })).toContainText(expectChange);
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect(dialog.getByText(/Applied · backup/)).toBeVisible();
