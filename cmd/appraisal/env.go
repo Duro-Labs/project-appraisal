@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -81,7 +82,7 @@ func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
 
 func runEnv(args []string, env envEnv) error {
 	if len(args) == 0 {
-		return fmt.Errorf("env needs a command: workspaces, action, take-over, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills or update-sources")
+		return fmt.Errorf("env needs a command: workspaces, action, take-over, exclude, unexclude, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills or update-sources")
 	}
 	if env.Out == nil {
 		env.Out = io.Discard
@@ -92,14 +93,15 @@ func runEnv(args []string, env envEnv) error {
 	data := fs.String("data", env.DataDir, "data directory")
 	table := fs.String("locations", "", "location table file")
 	apply := fs.Bool("apply", false, "apply the change (default is a dry run)")
-	kind := fs.String("kind", "skill", "take-over: skill or hook")
+	kind := fs.String("kind", "skill", "take-over: skill, hook or plugin")
+	tools := fs.String("tools", "", "exclude: comma-separated tools (default: the Global placement's tools)")
 	cursorAnswer := fs.String("cursor-answer", "", "file holding Cursor's answer")
 	outFile := fs.String("out", "", "probe-finish: file to write the table to")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"workspaces": 0, "action": 1, "take-over": 1, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0}
+	want := map[string]int{"workspaces": 0, "action": 1, "take-over": 1, "exclude": 2, "unexclude": 2, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0}
 	n, ok := want[sub]
 	if !ok {
 		return fmt.Errorf("unknown env command %q", sub)
@@ -143,6 +145,23 @@ func runEnv(args []string, env envEnv) error {
 			return err
 		}
 		return doAction(e, api.ActionRequest{Action: api.ActionTakeOver, Kind: *kind, WorkspaceID: id, DryRun: dry}, w)
+	case "exclude", "unexclude":
+		item, err := itemFor(e, pos[0])
+		if err != nil {
+			return err
+		}
+		id, err := workspaceFor(e, pos[1])
+		if err != nil {
+			return err
+		}
+		req := api.ActionRequest{Action: api.ActionExclude, ItemID: item, WorkspaceID: id, DryRun: dry}
+		if sub == "unexclude" {
+			req.Action = api.ActionUnexclude
+		}
+		if *tools != "" {
+			req.Tools = strings.Split(*tools, ",")
+		}
+		return doAction(e, req, w)
 	case "backups":
 		runs, err := e.BackupRuns()
 		if err != nil {
@@ -276,6 +295,17 @@ func doAction(e *environment.Env, req api.ActionRequest, w io.Writer) error {
 	}
 	printResult(w, res)
 	return nil
+}
+
+func itemFor(e *environment.Env, arg string) (int64, error) {
+	if id, err := strconv.ParseInt(arg, 10, 64); err == nil {
+		return id, nil
+	}
+	id, err := e.Catalog.ItemIDByKey(arg)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return 0, fmt.Errorf("no item %q: give its ID or key, such as plugin:<name>@<marketplace>", arg)
+	}
+	return id, err
 }
 
 func workspaceFor(e *environment.Env, arg string) (int64, error) {
