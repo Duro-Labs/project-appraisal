@@ -97,3 +97,24 @@ func TestRuleRefusesMalformedOrLinkedTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestSecondSectionLandsInSourceOrder(t *testing.T) {
+	f := newFixture(t)
+	path := f.ruleFile(".agents/RULES.md", fixtureRules)
+	refs := f.ingestRules("RULES.md", path, "Codex")
+	first := refs["rule:RULES.md#house-rules"]
+	second := refs["rule:RULES.md#commit-style"]
+	f.ok(f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: first.ItemID, Path: path + "#house-rules"}))
+	f.ok(f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: second.ItemID, Path: path + "#commit-style"}))
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: second.ItemID, Tools: []string{"Codex"}}))
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: first.ItemID, Tools: []string{"Codex"}}))
+	target := filepath.Join(f.homes.Codex, "AGENTS.md")
+	body, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := strings.Index(string(body), "# House rules"), strings.Index(string(body), "# Commit style")
+	if a < 0 || b < 0 || a >= b {
+		t.Fatalf("sections out of order: %q", body)
+	}
+}

@@ -14,6 +14,7 @@ import (
 
 	"appraisal/internal/catalog"
 	"appraisal/internal/envfs"
+	"appraisal/internal/ingest"
 )
 
 type ruleEdit struct {
@@ -94,7 +95,11 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 			}
 		} else {
 			var addedEOL bool
-			edit.after, addedEOL, err = envfs.InsertBlock(edit.after, block, "")
+			beforeKey, err := e.ruleBeforeKey(item, doc)
+			if err != nil {
+				return nil, err
+			}
+			edit.after, addedEOL, err = envfs.InsertBlock(edit.after, block, beforeKey)
 			if err != nil {
 				return refuse("%s: %v", target, err)
 			}
@@ -154,6 +159,44 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 		return err
 	}
 	return pl, nil
+}
+
+func (e *Env) ruleBeforeKey(item catalog.ItemInfo, doc envfs.MarkdownDoc) (string, error) {
+	loc, err := e.Catalog.ItemSource(item.ID)
+	if err != nil {
+		return "", err
+	}
+	path, slug := splitSectionLoc(loc)
+	if slug == "" {
+		return "", nil
+	}
+	body, _, err := readRuleFile(path)
+	if err != nil {
+		return "", err
+	}
+	_, slugs, _ := ingest.Sections(body)
+	index := slices.Index(slugs, slug)
+	if index < 0 {
+		return "", fmt.Errorf("section %q is gone from %s", slug, path)
+	}
+	for _, block := range doc.Blocks {
+		other, err := e.Catalog.ItemByKey(block.Key)
+		if errors.Is(err, catalog.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		otherLoc, err := e.Catalog.ItemSource(other.ID)
+		if err != nil {
+			return "", err
+		}
+		otherPath, otherSlug := splitSectionLoc(otherLoc)
+		if otherPath == path && slices.Index(slugs, otherSlug) > index {
+			return block.Key, nil
+		}
+	}
+	return "", nil
 }
 
 func (e *Env) openRuleEdit(path string) (ruleEdit, error) {
