@@ -92,6 +92,15 @@ export interface WorkspaceItem {
   Paths: string[];
   PlacementID: number /* int64 */;
   VersionID: number /* int64 */;
+  Exclusion?: Exclusion;
+}
+export interface Exclusion {
+  WorkspaceID: number /* int64 */;
+  Workspace: string;
+  State: string;
+  Tools: string[];
+  Paths: string[];
+  Drift: DriftFile[];
 }
 export interface CatalogItem {
   ID: number /* int64 */;
@@ -174,6 +183,7 @@ export interface ItemDetail {
   SourceError: string;
   SourceVersionID: number /* int64 */;
   Capabilities: Capability[];
+  Exclusions: Exclusion[];
 }
 export interface Capability {
   Tool: string;

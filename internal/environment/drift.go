@@ -32,6 +32,13 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 	if item.Kind == "hook" {
 		return e.hookDrift(p)
 	}
+	if item.Kind == "plugin" {
+		rows, err := e.Catalog.SettingEntries(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		return settingsDrift(rows), nil
+	}
 	rows, err := e.Catalog.Projections(p.ID)
 	if err != nil {
 		return nil, err
@@ -175,9 +182,18 @@ func (e *Env) ChooseVersion(req api.ActionRequest) (api.ActionResult, error) {
 func (e *Env) RevertDrift(req api.ActionRequest) (api.ActionResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if req.Kind == "exclusion" {
+		return e.revertSettingsDrift(req)
+	}
 	item, ws, p, err := e.placed(req)
 	if err != nil {
 		return api.ActionResult{}, err
+	}
+	if item.Kind == "plugin" {
+		if p.State != "active" {
+			return api.ActionResult{}, badRequest("placement is inactive")
+		}
+		return e.revertSettingsDrift(req)
 	}
 	if p.State != "active" {
 		return api.ActionResult{}, badRequest("placement is inactive")
@@ -293,9 +309,18 @@ func readRoot(root string, previous []catalog.File) ([]catalog.File, []string, e
 func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if req.Kind == "exclusion" {
+		return e.adoptSettingsDrift(req)
+	}
 	item, ws, p, err := e.placed(req)
 	if err != nil {
 		return api.ActionResult{}, err
+	}
+	if item.Kind == "plugin" {
+		if p.State != "active" {
+			return api.ActionResult{}, badRequest("placement is inactive")
+		}
+		return e.adoptSettingsDrift(req)
 	}
 	if p.State != "active" {
 		return api.ActionResult{}, badRequest("placement is inactive")

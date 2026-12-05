@@ -58,6 +58,14 @@ type WorkspaceItem struct {
 	State, Reason, Builtin  string
 	Paths                   []string
 	PlacementID, VersionID  int64
+	Exclusion               *Exclusion
+}
+
+type Exclusion struct {
+	WorkspaceID      int64
+	Workspace, State string
+	Tools, Paths     []string
+	Drift            []DriftFile
 }
 
 type CatalogItem struct {
@@ -127,6 +135,7 @@ type ItemDetail struct {
 	SourceError         string
 	SourceVersionID     int64
 	Capabilities        []Capability
+	Exclusions          []Exclusion
 }
 
 type Capability struct {
