@@ -276,3 +276,12 @@ func restoreExclusions(tx *sql.Tx, s Snapshot) error {
 	}
 	return nil
 }
+
+func (c *Catalog) ItemIDByKey(key string) (int64, error) {
+	var id int64
+	err := c.db.QueryRow(`SELECT id FROM catalog_items WHERE key=?`, key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}
