@@ -220,4 +220,3 @@ func assertNoCodexPaths(t *testing.T, codexHome string, res api.ActionResult) {
 		}
 	}
 }
-
