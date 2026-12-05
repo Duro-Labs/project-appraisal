@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"appraisal/internal/catalog"
 	"appraisal/internal/ingest"
@@ -64,16 +66,20 @@ func runCatalog(args []string, env catalogEnv) error {
 		noSessions = fs.Bool("no-sessions", false, "do not add workspaces from sessions")
 		noSetRepos = fs.Bool("no-set-repos", false, "do not read set repo branches")
 	}
+	kind := fs.String("kind", "", "list: only this kind")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if sub != "scan" && sub != "status" && sub != "import" {
+	if !slices.Contains([]string{"scan", "status", "import", "list", "show"}, sub) {
 		return fmt.Errorf("unknown catalog command %q", sub)
 	}
 	if sub == "import" && len(fs.Args()) != 1 {
 		return fmt.Errorf("catalog import needs one inventory file")
 	}
-	if sub != "import" && len(fs.Args()) != 0 {
+	if sub == "show" && len(fs.Args()) != 1 {
+		return fmt.Errorf("catalog show needs one item key or ID")
+	}
+	if sub != "import" && sub != "show" && len(fs.Args()) != 0 {
 		return fmt.Errorf("catalog %s takes no positional arguments", sub)
 	}
 	st, err := store.Open(filepath.Join(*data, "appraisal.db"))
@@ -86,6 +92,17 @@ func runCatalog(args []string, env catalogEnv) error {
 		return err
 	}
 	switch sub {
+	case "list":
+		items, err := c.Items(catalog.ItemFilter{Kind: *kind})
+		if err != nil {
+			return err
+		}
+		for _, it := range items {
+			fmt.Fprintf(env.Out, "%d  %s  %s  %s\n", it.ID, it.Key, strings.Join(it.Tools, ","), it.Description)
+		}
+		return nil
+	case "show":
+		return showItem(c, fs.Arg(0), env.Out)
 	case "scan":
 		cfg := env.Scan
 		if !*noSessions {
@@ -158,4 +175,33 @@ func absolute(path string) string {
 		return path
 	}
 	return abs
+}
+
+func showItem(c *catalog.Catalog, arg string, w io.Writer) error {
+	id, err := strconv.ParseInt(arg, 10, 64)
+	if err != nil {
+		if id, err = c.ItemIDByKey(arg); err != nil {
+			return fmt.Errorf("no item %q: %w", arg, err)
+		}
+	}
+	info, err := c.ItemInfo(id)
+	if err != nil {
+		return err
+	}
+	version, err := c.LatestVersion(id)
+	if err != nil {
+		return err
+	}
+	files, err := c.VersionFiles(version)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "%s  (%s, version %d)\n", info.Key, strings.Join(info.Tools, ","), version)
+	for _, f := range files {
+		fmt.Fprintf(w, "\n== %s ==\n%s", f.Path, f.Content)
+		if len(f.Content) > 0 && f.Content[len(f.Content)-1] != '\n' {
+			fmt.Fprintln(w)
+		}
+	}
+	return nil
 }

@@ -22,6 +22,21 @@ Sessions default to most recent activity in each group tree, with a Most tokens 
     ./appraisal env backups
     ./appraisal env restore RUN --apply
 
+## Command line
+
+Everything the Environment view does is also a command. Items are named by catalog key (`skill:NAME`, `rule:RULES.md#SECTION`, `plugin:NAME@MARKET`) or ID; workspaces by `global`, ID or path. Changes are dry runs until `--apply`.
+
+    ./appraisal catalog list [--kind skill]               # every catalog item with its tools and description
+    ./appraisal catalog show skill:NAME                   # the item's latest version in full
+    ./appraisal env status global                         # every item in a workspace and its state
+    ./appraisal env imports /path/to/project              # only what is placed there
+    ./appraisal env activate skill:NAME /path/to/project  # add to a project (or make global with `global`); --tools Claude,Codex
+    ./appraisal env deactivate skill:NAME global
+    ./appraisal env blank /path/to/project                # exclude every active Global item that has a per-project switch
+    ./appraisal env blank /path/to/project --undo         # lift those exclusions
+
+`blank` reports each item it keeps because its tool has no per-project switch (Codex skills, Cursor). MCP servers, agents and Codex features are not catalog items and are not switched off.
+
 ## Edit locations
 
 An item can have an edit location: a folder you edit directly for a skill, or the script file for a hook. Set it from the item panel (`Edit location`, then `Set edit location`) or with `appraisal env action '{"Action":"set_source","ItemID":12,"Path":"/path/to/folder"}'`. The catalog row shows `newer in source` when that location differs from the catalog version, and a placement shows `Update from source` when it is behind.

@@ -82,7 +82,7 @@ func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
 
 func runEnv(args []string, env envEnv) error {
 	if len(args) == 0 {
-		return fmt.Errorf("env needs a command: workspaces, action, take-over, exclude, unexclude, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills, update-sources or update-rules")
+		return fmt.Errorf("env needs a command: workspaces, status, imports, activate, deactivate, blank, action, take-over, exclude, unexclude, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills, update-sources or update-rules")
 	}
 	if env.Out == nil {
 		env.Out = io.Discard
@@ -94,7 +94,8 @@ func runEnv(args []string, env envEnv) error {
 	table := fs.String("locations", "", "location table file")
 	apply := fs.Bool("apply", false, "apply the change (default is a dry run)")
 	kind := fs.String("kind", "skill", "take-over: skill, hook, plugin, memory or rule")
-	tools := fs.String("tools", "", "exclude: comma-separated tools (default: the Global placement's tools)")
+	tools := fs.String("tools", "", "activate, exclude: comma-separated tools (default: the item's tools, or for exclude the Global placement's)")
+	undo := fs.Bool("undo", false, "blank: lift the exclusions instead")
 	expect := fs.String("expect", "", "with --apply: refuse unless the plan matches this dry-run digest")
 	cursorAnswer := fs.String("cursor-answer", "", "file holding Cursor's answer")
 	outFile := fs.String("out", "", "probe-finish: file to write the table to")
@@ -102,7 +103,7 @@ func runEnv(args []string, env envEnv) error {
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"workspaces": 0, "action": 1, "take-over": 1, "exclude": 2, "unexclude": 2, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0, "update-rules": 0}
+	want := map[string]int{"workspaces": 0, "status": 1, "imports": 1, "activate": 2, "deactivate": 2, "blank": 1, "action": 1, "take-over": 1, "exclude": 2, "unexclude": 2, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0, "update-rules": 0}
 	n, ok := want[sub]
 	if !ok {
 		return fmt.Errorf("unknown env command %q", sub)
@@ -133,6 +134,59 @@ func runEnv(args []string, env envEnv) error {
 				fmt.Fprintf(w, "  taken over %s %s\n", kind, at.Format(time.RFC3339))
 			}
 		}
+	case "status", "imports":
+		id, err := workspaceFor(e, pos[0])
+		if err != nil {
+			return err
+		}
+		rows, err := e.WorkspaceItems(id)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if sub == "imports" && r.PlacementID == 0 {
+				continue
+			}
+			fmt.Fprintf(w, "%s  %s  %s  %s", r.State, r.Kind, r.Name, strings.Join(r.Tools, ","))
+			if r.Exclusion != nil && r.Exclusion.State == "active" {
+				fmt.Fprint(w, "  excluded here")
+			}
+			fmt.Fprintln(w)
+		}
+	case "activate", "deactivate":
+		item, err := itemFor(e, pos[0])
+		if err != nil {
+			return err
+		}
+		id, err := workspaceFor(e, pos[1])
+		if err != nil {
+			return err
+		}
+		req := api.ActionRequest{Action: api.ActionDeactivate, ItemID: item, WorkspaceID: id, DryRun: dry, Expect: *expect}
+		if sub == "activate" {
+			ws, err := e.Catalog.WorkspaceInfo(id)
+			if err != nil {
+				return err
+			}
+			info, err := e.Catalog.ItemInfo(item)
+			if err != nil {
+				return err
+			}
+			req.Action, req.Tools = api.ActionAddToProject, info.Tools
+			if ws.Global {
+				req.Action, req.WorkspaceID = api.ActionMakeGlobal, 0
+			}
+			if *tools != "" {
+				req.Tools = strings.Split(*tools, ",")
+			}
+		}
+		return doAction(e, req, w)
+	case "blank":
+		id, err := workspaceFor(e, pos[0])
+		if err != nil {
+			return err
+		}
+		return blank(e, id, *undo, dry, w)
 	case "action":
 		var req api.ActionRequest
 		if err := json.Unmarshal([]byte(pos[0]), &req); err != nil {
@@ -293,6 +347,49 @@ func runEnv(args []string, env envEnv) error {
 	return nil
 }
 
+func blank(e *environment.Env, wsID int64, undo, dry bool, w io.Writer) error {
+	global, err := e.Catalog.GlobalWorkspace()
+	if err != nil {
+		return err
+	}
+	rows, err := e.WorkspaceItems(global)
+	if err != nil {
+		return err
+	}
+	verb := map[bool]string{true: "would ", false: ""}[dry]
+	for _, r := range rows {
+		if r.State != "active" || r.PlacementID == 0 {
+			continue
+		}
+		x, err := e.Catalog.Exclusion(r.ItemID, wsID)
+		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+			return err
+		}
+		excluded := x.State == "active"
+		if excluded != undo {
+			continue
+		}
+		req := api.ActionRequest{Action: api.ActionExclude, ItemID: r.ItemID, WorkspaceID: wsID, DryRun: dry}
+		done := "exclude"
+		if undo {
+			req.Action, done = api.ActionUnexclude, "restore"
+		}
+		res, err := e.Do(req)
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		if res.Refused != "" {
+			fmt.Fprintf(w, "kept      %s %s: %s\n", r.Kind, r.Name, res.Refused)
+			continue
+		}
+		fmt.Fprintf(w, "%s%s %s %s\n", verb, done, r.Kind, r.Name)
+	}
+	if dry {
+		fmt.Fprintln(w, "DRY RUN — nothing changed; re-run with --apply")
+	}
+	return nil
+}
+
 func doAction(e *environment.Env, req api.ActionRequest, w io.Writer) error {
 	res, err := e.Do(req)
 	if err != nil {
@@ -323,6 +420,9 @@ func workspaceFor(e *environment.Env, arg string) (int64, error) {
 	}
 	id, numErr := strconv.ParseInt(arg, 10, 64)
 	clean := filepath.Clean(arg)
+	if abs, err := filepath.Abs(arg); err == nil {
+		clean = abs
+	}
 	for _, ws := range list {
 		if numErr == nil && ws.ID == id {
 			return ws.ID, nil
