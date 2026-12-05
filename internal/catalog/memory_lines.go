@@ -49,3 +49,30 @@ func insertMemoryLine(tx *sql.Tx, l MemoryLine) error {
 		l.PlacementID, l.Index, l.File, l.Line, l.After, l.Created, l.Active)
 	return err
 }
+
+func (c *Catalog) MemoryFindingAt(path string) (int64, error) {
+	rows, err := c.db.Query(`SELECT DISTINCT f.item_id FROM catalog_findings f JOIN catalog_sources s ON s.id=f.source_id AND s.kind='scan'
+		WHERE f.path=? AND f.kind='memory' AND f.item_id IS NOT NULL`, path)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	switch len(ids) {
+	case 0:
+		return 0, ErrNotFound
+	case 1:
+		return ids[0], nil
+	}
+	return 0, errors.New(path + ": found as several memory items")
+}
