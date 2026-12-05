@@ -3,6 +3,7 @@ package environment
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,5 +114,59 @@ func TestSetSourceForRules(t *testing.T) {
 	}
 	if got, _ := f.c.ItemSource(house); got != "" {
 		t.Fatalf("dry run stored %q", got)
+	}
+}
+
+func TestUpdateRulesFollowsTheWholeFile(t *testing.T) {
+	f := newFixture(t)
+	path := f.ruleFile(".agents/RULES.md", fixtureRules)
+	refs := f.ingestRules("RULES.md", path, "Claude", "Codex")
+	for key, ref := range refs {
+		slug := key[strings.LastIndex(key, "#")+1:]
+		f.ok(f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: path + "#" + slug}))
+		f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Claude", "Codex"}}))
+	}
+	agents := filepath.Join(f.homes.Codex, "AGENTS.md")
+	if err := os.WriteFile(path, []byte("# House rules\nUse spaces.\n\n# Review\nRead the diff.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := read(t, agents)
+	dry, err := f.env.UpdateRules(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, agents) != before {
+		t.Fatal("dry run wrote AGENTS.md")
+	}
+	var got []string
+	for _, u := range dry {
+		got = append(got, u.Item+" "+u.Result.Refused)
+	}
+	slices.Sort(got)
+	want := []string{"RULES.md#commit-style ", "RULES.md#house-rules ", "RULES.md#review "}
+	if !slices.Equal(got, want) {
+		t.Fatalf("dry run %v", got)
+	}
+	if _, err := f.env.UpdateRules(false); err != nil {
+		t.Fatal(err)
+	}
+	body := read(t, agents)
+	for _, text := range []string{"Use spaces.", "Read the diff."} {
+		if !strings.Contains(body, text) {
+			t.Fatalf("AGENTS.md lacks %q:\n%s", text, body)
+		}
+	}
+	if strings.Contains(body, "Short subjects.") || strings.Contains(body, "Use tabs.") {
+		t.Fatalf("AGENTS.md kept old text:\n%s", body)
+	}
+	if !strings.Contains(read(t, filepath.Join(f.homes.Claude, "rules", "rules-review.md")), "Read the diff.") {
+		t.Fatal("new section has no Claude rule file")
+	}
+	if exists(filepath.Join(f.homes.Claude, "rules", "rules-commit-style.md")) {
+		t.Fatal("removed section kept its Claude rule file")
+	}
+	again, err := f.env.UpdateRules(true)
+	if err != nil || len(again) != 0 {
+		t.Fatalf("second run %+v %v", again, err)
 	}
 }

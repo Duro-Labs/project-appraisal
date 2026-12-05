@@ -63,7 +63,7 @@ func (e *Env) placementPlan(action string, item catalog.ItemInfo, ws catalog.Wor
 		if strings.HasSuffix(item.Name, ".mdc") && !ws.Global {
 			return e.project(action, item, ws, p, activate, opts)
 		}
-		return e.projectRule(action, item, ws, p, activate)
+		return e.projectRule(action, item, ws, p, activate, opts)
 	}
 	return e.project(action, item, ws, p, activate, opts)
 }

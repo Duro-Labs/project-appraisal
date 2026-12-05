@@ -239,3 +239,16 @@ func TestEnvTakeOverMemoryKindAndExpect(t *testing.T) {
 		t.Fatalf("apply output:\n%s", out.String())
 	}
 }
+
+func TestEnvUpdateRulesCommand(t *testing.T) {
+	home := t.TempDir()
+	var out bytes.Buffer
+	env := envEnv{Home: home, DataDir: filepath.Join(t.TempDir(), "data"), Host: "h", Out: &out,
+		Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}}
+	if err := runEnv([]string{"update-rules"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "nothing follows a newer edit location\n" {
+		t.Fatalf("output: %q", out.String())
+	}
+}

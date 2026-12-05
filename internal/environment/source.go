@@ -150,6 +150,10 @@ func (e *Env) CatalogItems(filter catalog.ItemFilter) ([]api.CatalogItem, error)
 }
 
 func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
+	return e.updateSources(dryRun, "")
+}
+
+func (e *Env) updateSources(dryRun bool, kind string) ([]SourceUpdate, error) {
 	type pending struct {
 		item, workspace string
 		req             api.ActionRequest
@@ -171,6 +175,9 @@ func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
 			item, err := e.Catalog.ItemInfo(p.ItemID)
 			if err != nil {
 				return err
+			}
+			if kind != "" && item.Kind != kind {
+				continue
 			}
 			src, ok := sources[item.ID]
 			if !ok {
@@ -382,6 +389,8 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 	} else {
 		if item.Kind == "hook" {
 			pl, err = e.hookSourcePlan(req.Action, item, ws, p, src)
+		} else if item.Kind == "rule" {
+			pl, err = e.placementPlan(req.Action, item, ws, p, true, options{files: src.Files})
 		} else {
 			pl, err = e.project(req.Action, item, ws, p, true, options{files: src.Files})
 		}

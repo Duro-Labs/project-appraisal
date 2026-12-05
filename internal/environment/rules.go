@@ -30,14 +30,14 @@ type ruleTarget struct {
 	tools []string
 }
 
-func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool) (*plan, error) {
+func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool, opts options) (*plan, error) {
 	pl := &plan{action: action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}}
 	refuse := func(format string, args ...any) (*plan, error) {
 		pl.refused = fmt.Sprintf(format, args...)
 		return pl, nil
 	}
 	if !ws.Global {
-		return e.projectRuleProject(pl, item, ws, p, activate)
+		return e.projectRuleProject(pl, item, ws, p, activate, opts)
 	}
 	if item.Name == "AGENTS.md" && slices.Contains(p.Tools, "Codex") || item.Name == "CLAUDE.md" && slices.Contains(p.Tools, "Claude") {
 		return refuse("this is the file the catalog writes")
@@ -76,7 +76,7 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 	}
 	var content []byte
 	if activate {
-		files, err := e.Catalog.VersionFiles(p.VersionID)
+		files, err := e.ruleVersionFiles(p, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -142,39 +142,36 @@ func (e *Env) globalRuleTarget(pl *plan, item catalog.ItemInfo, p catalog.Placem
 			return rows, fmt.Sprintf("%s: %v", target, err), nil
 		}
 		if at, found := doc.Find(key); found {
-			if !bytes.Equal(edit.after[at.Start:at.End], block) {
-				return rows, fmt.Sprintf("%s block %s %s", target, key, driftRefusal), nil
+			why := ""
+			if edit.after, why, err = rerenderOwned(edit.after, rows, target, key, at, block); err != nil || why != "" {
+				return rows, why, err
 			}
-			owned := slices.ContainsFunc(rows, func(row catalog.RuleBlock) bool { return row.Active && row.Target == target && row.Key == key })
-			if !owned {
-				return rows, fmt.Sprintf("%s block %s exists without an active placement", target, key), nil
+		} else {
+			beforeKey, err := e.ruleBeforeKey(item, doc)
+			if err != nil {
+				return rows, "", err
 			}
-			return rows, "", nil
-		}
-		beforeKey, err := e.ruleBeforeKey(item, doc)
-		if err != nil {
-			return rows, "", err
-		}
-		var addedEOL bool
-		edit.after, addedEOL, err = envfs.InsertBlock(edit.after, block, beforeKey)
-		if err != nil {
-			return rows, fmt.Sprintf("%s: %v", target, err), nil
-		}
-		created := ""
-		if !edit.exists {
-			created = "file"
-		} else if addedEOL {
-			created = "eol"
-		}
-		updated := false
-		for i := range rows {
-			if rows[i].Target == target && rows[i].Key == key {
-				rows[i].Tools, rows[i].Block, rows[i].Created, rows[i].Active = t.tools, string(block), created, true
-				updated = true
+			var addedEOL bool
+			edit.after, addedEOL, err = envfs.InsertBlock(edit.after, block, beforeKey)
+			if err != nil {
+				return rows, fmt.Sprintf("%s: %v", target, err), nil
 			}
-		}
-		if !updated {
-			rows = append(rows, catalog.RuleBlock{Tools: t.tools, Target: target, Key: key, Block: string(block), Created: created, Active: true})
+			created := ""
+			if !edit.exists {
+				created = "file"
+			} else if addedEOL {
+				created = "eol"
+			}
+			updated := false
+			for i := range rows {
+				if rows[i].Target == target && rows[i].Key == key {
+					rows[i].Tools, rows[i].Block, rows[i].Created, rows[i].Active = t.tools, string(block), created, true
+					updated = true
+				}
+			}
+			if !updated {
+				rows = append(rows, catalog.RuleBlock{Tools: t.tools, Target: target, Key: key, Block: string(block), Created: created, Active: true})
+			}
 		}
 	} else {
 		for i := range rows {
@@ -216,7 +213,7 @@ func (e *Env) globalRuleTarget(pl *plan, item catalog.ItemInfo, p catalog.Placem
 	return rows, "", nil
 }
 
-func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool) (*plan, error) {
+func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool, opts options) (*plan, error) {
 	refuse := func(format string, args ...any) (*plan, error) {
 		pl.refused = fmt.Sprintf(format, args...)
 		return pl, nil
@@ -280,7 +277,7 @@ func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.Wor
 	slices.SortFunc(targets, func(a, b ruleTarget) int { return strings.Compare(a.path, b.path) })
 	var body []byte
 	if activate {
-		files, err := e.Catalog.VersionFiles(p.VersionID)
+		files, err := e.ruleVersionFiles(p, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -327,14 +324,11 @@ func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.Wor
 				return refuse("%s block %s is already managed", target, item.Key)
 			}
 			if at, found := doc.Find(item.Key); found {
-				if !bytes.Equal(edit.after[at.Start:at.End], block) {
-					return refuse("%s block %s %s", target, item.Key, driftRefusal)
-				}
-				owned := slices.ContainsFunc(rows, func(row catalog.RuleBlock) bool {
-					return row.Active && row.Target == target && row.Key == item.Key
-				})
-				if !owned {
-					return refuse("%s block %s exists without an active placement", target, item.Key)
+				why := ""
+				if edit.after, why, err = rerenderOwned(edit.after, rows, target, item.Key, at, block); err != nil {
+					return nil, err
+				} else if why != "" {
+					return refuse("%s", why)
 				}
 			} else {
 				beforeKey, err := e.ruleBeforeKey(item, doc)
@@ -503,4 +497,32 @@ func (e *Env) openRuleEdit(path string) (ruleEdit, error) {
 	}
 	edit.exists, edit.mode, edit.before, edit.after = true, uint32(info.Mode().Perm()), body, bytes.Clone(body)
 	return edit, nil
+}
+
+func (e *Env) ruleVersionFiles(p catalog.Placement, opts options) ([]catalog.File, error) {
+	if opts.files != nil {
+		return opts.files, nil
+	}
+	return e.Catalog.VersionFiles(p.VersionID)
+}
+
+// rerenderOwned replaces a block the placement owns when it still holds the recorded bytes; anything else is drift.
+func rerenderOwned(body []byte, rows []catalog.RuleBlock, target, key string, at envfs.Block, block []byte) ([]byte, string, error) {
+	i := slices.IndexFunc(rows, func(row catalog.RuleBlock) bool { return row.Active && row.Target == target && row.Key == key })
+	if i < 0 {
+		return body, fmt.Sprintf("%s block %s exists without an active placement", target, key), nil
+	}
+	current := body[at.Start:at.End]
+	if bytes.Equal(current, block) {
+		return body, "", nil
+	}
+	if !bytes.Equal(current, []byte(rows[i].Block)) {
+		return body, fmt.Sprintf("%s block %s %s", target, key, driftRefusal), nil
+	}
+	out, err := envfs.ReplaceBlock(body, key, block)
+	if err != nil {
+		return body, fmt.Sprintf("%s: %v", target, err), nil
+	}
+	rows[i].Block = string(block)
+	return out, "", nil
 }

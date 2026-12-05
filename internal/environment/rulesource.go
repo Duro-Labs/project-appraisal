@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,6 +71,9 @@ func (e *Env) ruleTargetFiles() []string {
 
 func (e *Env) isRuleTarget(path string) bool {
 	resolved, _ := filepath.EvalSymlinks(path)
+	if filepath.Dir(filepath.Clean(path)) == filepath.Join(e.Homes.Claude, "rules") {
+		return true
+	}
 	for _, t := range e.ruleTargetFiles() {
 		rt, _ := filepath.EvalSymlinks(t)
 		if path == t || (resolved != "" && resolved == rt) {
@@ -139,4 +143,123 @@ func (e *Env) setRuleSource(req api.ActionRequest, item catalog.ItemInfo, res ap
 		return res, nil
 	}
 	return res, e.Catalog.SetItemSource(item.ID, loc)
+}
+
+type ruleSectionFile struct {
+	items map[string]int64
+	tools []string
+}
+
+// UpdateRules adds new sections of followed rule files as Global items, deactivates sections that are gone, then updates every rule behind its edit location.
+func (e *Env) UpdateRules(dryRun bool) ([]SourceUpdate, error) {
+	files, global, err := e.followedSectionFiles()
+	if err != nil {
+		return nil, err
+	}
+	out := []SourceUpdate{}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		f := files[path]
+		body, mode, err := readRuleFile(path)
+		if err != nil {
+			res := newResult(api.ActionRequest{Action: api.ActionUpdateFromSource, DryRun: dryRun})
+			res.Refused = fmt.Sprintf("%s is unreadable: %v", path, err)
+			out = append(out, SourceUpdate{Item: filepath.Base(path), Workspace: "Global", Result: res})
+			continue
+		}
+		keys := ingest.RuleKeys(filepath.Base(path), body, mode)
+		present := map[string]bool{}
+		for _, k := range keys {
+			present[k.Slug] = true
+			if _, known := f.items[k.Slug]; known {
+				continue
+			}
+			u, err := e.addRuleSection(path, k, f.tools, global, dryRun)
+			if err != nil {
+				return out, err
+			}
+			out = append(out, u)
+		}
+		for _, slug := range slices.Sorted(maps.Keys(f.items)) {
+			if present[slug] {
+				continue
+			}
+			item, err := e.Catalog.ItemInfo(f.items[slug])
+			if err != nil {
+				return out, err
+			}
+			res, err := e.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: item.ID, WorkspaceID: global, DryRun: dryRun})
+			if err != nil {
+				return out, err
+			}
+			out = append(out, SourceUpdate{Item: item.Name, Workspace: "Global", Result: res})
+		}
+	}
+	updates, err := e.updateSources(dryRun, "rule")
+	return append(out, updates...), err
+}
+
+func (e *Env) followedSectionFiles() (map[string]*ruleSectionFile, int64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	global, err := e.Catalog.GlobalWorkspace()
+	if err != nil {
+		return nil, 0, err
+	}
+	placements, err := e.Catalog.Placements(catalog.PlacementFilter{WorkspaceID: global, State: "active"})
+	if err != nil {
+		return nil, 0, err
+	}
+	files := map[string]*ruleSectionFile{}
+	for _, p := range placements {
+		item, err := e.Catalog.ItemInfo(p.ItemID)
+		if err != nil {
+			return nil, 0, err
+		}
+		if item.Kind != "rule" {
+			continue
+		}
+		loc, err := e.Catalog.ItemSource(item.ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		path, slug := splitSectionLoc(loc)
+		if slug == "" {
+			continue
+		}
+		f := files[path]
+		if f == nil {
+			f = &ruleSectionFile{items: map[string]int64{}}
+			files[path] = f
+		}
+		f.items[slug] = item.ID
+		for _, tool := range p.Tools {
+			if !slices.Contains(f.tools, tool) {
+				f.tools = append(f.tools, tool)
+			}
+		}
+	}
+	return files, global, nil
+}
+
+func (e *Env) addRuleSection(path string, k ingest.RuleKey, tools []string, global int64, dryRun bool) (SourceUpdate, error) {
+	loc := path + "#" + k.Slug
+	if dryRun {
+		res := newResult(api.ActionRequest{Action: api.ActionMakeGlobal, DryRun: true})
+		res.Changes = []api.Change{{Op: "save_version", Path: loc, Detail: "new section " + k.Name + ", made global for " + strings.Join(tools, " + ")}}
+		return SourceUpdate{Item: k.Name, Workspace: "Global", Result: res}, nil
+	}
+	sourceID, err := e.Catalog.AddSource(catalog.Source{Kind: "edit", Label: "edit location", Host: e.Host})
+	if err != nil {
+		return SourceUpdate{}, err
+	}
+	ref, err := e.Catalog.PutVersion(catalog.NewVersion{Key: k.Key, Kind: "rule", Name: k.Name, Tools: tools, Files: []catalog.File{k.File},
+		Origin: catalog.Origin{SourceID: sourceID, Path: loc, Workspace: "global"}})
+	if err != nil {
+		return SourceUpdate{}, err
+	}
+	if err := e.Catalog.SetItemSource(ref.ItemID, loc); err != nil {
+		return SourceUpdate{}, err
+	}
+	res, err := e.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: tools})
+	return SourceUpdate{Item: k.Name, Workspace: "Global", Result: res}, err
 }
