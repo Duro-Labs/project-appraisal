@@ -73,3 +73,9 @@ func TestInstalledPluginsAndBundleHelpers(t *testing.T) {
 		t.Fatal("helpers")
 	}
 }
+
+func TestClaudeProjectNameMatchesSeedScript(t *testing.T) {
+	if got := ClaudeProjectName("/tmp/x.y/z_w"); got != "-tmp-x-y-z-w" {
+		t.Fatalf("ClaudeProjectName = %q", got)
+	}
+}
