@@ -32,7 +32,7 @@ func TestEnvSuggestTagsMatchesAndPlaces(t *testing.T) {
 	os.WriteFile(tags, []byte("# kind\tid\ttags\tsource\nskill\tgo-style\tstack:go\tseed\nskill\tphp-style\tstack:php\tseed\n"), 0o644)
 	data := filepath.Join(t.TempDir(), "data")
 	table := filepath.Join(t.TempDir(), "locations.json")
-	os.WriteFile(table, []byte(`{"Locations":[{"ID":"p-claude","Kind":"skill","Scope":"project","Dir":"{ws}/.claude/skills","Tools":["Claude","Codex","Cursor"],"Confirmed":true}]}`), 0o644)
+	os.WriteFile(table, []byte(`{"Locations":[{"ID":"p-claude","Kind":"skill","Scope":"project","Dir":"{ws}/.claude/skills","Tools":["Claude","Codex","Cursor","Hermes"],"Confirmed":true}]}`), 0o644)
 	var out bytes.Buffer
 	cat := catalogEnv{Home: home, DataDir: data, Host: "h", CodexHome: homes.Codex, Out: &out,
 		Scan: scan.Config{ClaudeHome: homes.Claude, CodexHome: homes.Codex, CursorHome: homes.Cursor, SharedHome: homes.Agents}}
@@ -71,7 +71,7 @@ func TestEnvSuggestTagsMatchesAndPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	global := filepath.Join(t.TempDir(), "global.json")
-	os.WriteFile(global, []byte(`{"Locations":[{"ID":"claude","Kind":"skill","Scope":"global","Dir":"{claude}/skills","Tools":["Claude","Codex","Cursor"],"Confirmed":true},{"ID":"p-claude","Kind":"skill","Scope":"project","Dir":"{ws}/.claude/skills","Tools":["Claude","Codex","Cursor"],"Confirmed":true}]}`), 0o644)
+	os.WriteFile(global, []byte(`{"Locations":[{"ID":"claude","Kind":"skill","Scope":"global","Dir":"{claude}/skills","Tools":["Claude","Codex","Cursor","Hermes"],"Confirmed":true},{"ID":"p-claude","Kind":"skill","Scope":"project","Dir":"{ws}/.claude/skills","Tools":["Claude","Codex","Cursor","Hermes"],"Confirmed":true}]}`), 0o644)
 	if err := runEnv([]string{"take-over", "global", "--locations", global, "--apply"}, env); err != nil {
 		t.Fatal(err)
 	}
