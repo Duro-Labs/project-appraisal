@@ -300,6 +300,13 @@ func TestMdcRuleProjectsAsFile(t *testing.T) {
 	if status := git(t, repo, "status", "--porcelain"); status != "" {
 		t.Fatalf("target not ignored: %s", status)
 	}
+	p, err := f.c.Placement(ref.ItemID, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if drift, err := f.env.Drift(p.ID); err != nil || len(drift) != 0 {
+		t.Fatalf("drift=%+v err=%v", drift, err)
+	}
 	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: ws}))
 	if _, err := os.Stat(filepath.Join(repo, ".cursor")); !os.IsNotExist(err) {
 		t.Fatalf("created cursor folder remains: %v", err)
