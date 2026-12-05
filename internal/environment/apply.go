@@ -14,6 +14,15 @@ import (
 )
 
 func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.ActionResult, error) {
+	unlock, err := e.lockActions()
+	if errors.Is(err, errActionRunning) {
+		res.Refused = err.Error()
+		return res, nil
+	}
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	defer unlock()
 	if e.beforeApply != nil {
 		if err := e.beforeApply(); err != nil {
 			return api.ActionResult{}, err

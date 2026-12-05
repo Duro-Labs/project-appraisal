@@ -66,6 +66,15 @@ func (e *Env) Restore(req api.ActionRequest) (api.ActionResult, error) {
 		res.BackupDir, err = e.Backups.PlanDir(api.ActionRestoreBackup)
 		return res, err
 	}
+	unlock, err := e.lockActions()
+	if errors.Is(err, errActionRunning) {
+		res.Refused = err.Error()
+		return res, nil
+	}
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	defer unlock()
 	res.Run, err = e.Backups.Restore(req.Run)
 	if err != nil {
 		return api.ActionResult{}, err

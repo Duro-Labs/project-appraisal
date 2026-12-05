@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"time"
 
 	"appraisal/internal/api"
 	"appraisal/internal/backup"
@@ -26,6 +27,7 @@ type Env struct {
 	mu           sync.Mutex
 	opHook       func(i int, o op) error
 	beforeApply  func() error
+	lockWait     time.Duration
 }
 
 func badRequest(format string, args ...any) error {
