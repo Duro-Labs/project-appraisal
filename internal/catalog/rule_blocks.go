@@ -40,6 +40,14 @@ func (c *Catalog) RuleBlocks(placementID int64) ([]RuleBlock, error) {
 	return scanRuleBlocks(rows)
 }
 
+func (c *Catalog) RuleBlocksAt(target string) ([]RuleBlock, error) {
+	rows, err := c.db.Query(`SELECT `+ruleBlockColumns+` FROM catalog_rule_blocks WHERE target=? ORDER BY id`, target)
+	if err != nil {
+		return nil, err
+	}
+	return scanRuleBlocks(rows)
+}
+
 func (c *Catalog) BlockOwner(target, key string) (int64, error) {
 	var id int64
 	err := c.db.QueryRow(`SELECT placement_id FROM catalog_rule_blocks WHERE target=? AND key=? AND active=1`, target, key).Scan(&id)

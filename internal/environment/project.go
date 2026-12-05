@@ -560,16 +560,12 @@ func (pr *projector) excludes(roots []*root, current []catalog.Exclude) ([]catal
 	commons := slices.Concat(slices.Collect(maps.Keys(desired)), slices.Collect(maps.Keys(mine)))
 	slices.Sort(commons)
 	for _, gc := range slices.Compact(commons) {
-		all, err := pr.e.Catalog.ExcludePatterns(gc)
+		all, err := pr.e.Catalog.ExcludePatternsExcept(gc, pr.placement.ID)
 		if err != nil {
 			return nil, err
 		}
 		lines := []string{}
-		for _, pattern := range all {
-			if !slices.Contains(mine[gc], pattern) {
-				lines = append(lines, pattern)
-			}
-		}
+		lines = append(lines, all...)
 		lines = append(lines, desired[gc]...)
 		slices.Sort(lines)
 		lines = slices.Compact(lines)

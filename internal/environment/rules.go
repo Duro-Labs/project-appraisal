@@ -15,6 +15,7 @@ import (
 	"appraisal/internal/catalog"
 	"appraisal/internal/envfs"
 	"appraisal/internal/ingest"
+	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
 type ruleEdit struct {
@@ -31,7 +32,7 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 		return pl, nil
 	}
 	if !ws.Global {
-		return refuse("project rule placement is not ready yet")
+		return e.projectRuleProject(pl, item, ws, p, activate)
 	}
 	if item.Name == "AGENTS.md" && slices.Contains(p.Tools, "Codex") || item.Name == "CLAUDE.md" && slices.Contains(p.Tools, "Claude") {
 		return refuse("this is the file the catalog writes")
@@ -153,6 +154,209 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 		pl.ops = append(pl.ops, op{Kind: "config", Path: target, Content: edit.after, Mode: edit.mode, SHA: sha, Detail: "Codex rule file"})
 	}
 	change := catalog.PlacementChange{Placement: p, Blocks: rows}
+	pl.placement = &change
+	pl.commit = func() error {
+		_, err := e.Catalog.SavePlacement(change)
+		return err
+	}
+	return pl, nil
+}
+
+func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool) (*plan, error) {
+	refuse := func(format string, args ...any) (*plan, error) {
+		pl.refused = fmt.Sprintf(format, args...)
+		return pl, nil
+	}
+	if !slices.Equal(p.Tools, []string{"Codex"}) || !slices.Contains(item.Tools, "Codex") {
+		return refuse("project rule placement for these tools is not ready yet")
+	}
+	if strings.HasSuffix(item.Name, ".rules") {
+		return refuse("Codex execution policy rules are not projected")
+	}
+	rows := []catalog.RuleBlock{}
+	current := []catalog.Exclude{}
+	if p.ID != 0 {
+		var err error
+		rows, err = e.Catalog.RuleBlocks(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		current, err = e.Catalog.Excludes(p.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	targets := []string{}
+	if activate {
+		for _, path := range ws.Paths {
+			if info, err := os.Stat(path); err == nil && info.IsDir() {
+				targets = append(targets, filepath.Join(path, "AGENTS.md"))
+			} else {
+				pl.warnings = append(pl.warnings, fmt.Sprintf("workspace path %s is missing; skipped", path))
+			}
+		}
+	} else {
+		for _, row := range rows {
+			if row.Active && !slices.Contains(targets, row.Target) {
+				targets = append(targets, row.Target)
+			}
+		}
+	}
+	if len(targets) == 0 && activate {
+		return refuse("%s has no workspace path on disk", ws.Name)
+	}
+	slices.Sort(targets)
+	var body []byte
+	if activate {
+		files, err := e.Catalog.VersionFiles(p.VersionID)
+		if err != nil {
+			return nil, err
+		}
+		if len(files) != 1 || files[0].Absent || len(files[0].Redacted) != 0 {
+			return refuse("%s has no single stored rule file", item.Name)
+		}
+		body = files[0].Content
+	}
+	for _, target := range targets {
+		checkout, _, ok := scan.Checkout(target)
+		if !ok {
+			return refuse("%s is not in a git checkout", target)
+		}
+		rel, err := filepath.Rel(checkout, target)
+		if err != nil {
+			return nil, err
+		}
+		tracked, err := e.git(checkout, "ls-files", "--", filepath.ToSlash(rel))
+		if err != nil {
+			return nil, fmt.Errorf("git ls-files in %s: %w", checkout, err)
+		}
+		if len(bytes.TrimSpace(tracked)) != 0 {
+			return refuse("%s is tracked in git in %s", rel, checkout)
+		}
+		edit, err := e.openRuleEdit(target)
+		if err != nil {
+			return refuse("%s: %v", target, err)
+		}
+		if activate {
+			doc, err := envfs.ParseBlocks(edit.after)
+			if err != nil {
+				return refuse("%s: %v", target, err)
+			}
+			block, err := envfs.RenderBlock(item.Key, body, doc.EOL)
+			if err != nil {
+				return refuse("%s: %v", target, err)
+			}
+			owner, err := e.Catalog.BlockOwner(target, item.Key)
+			if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+				return nil, err
+			}
+			if err == nil && owner != p.ID {
+				return refuse("%s block %s is already managed", target, item.Key)
+			}
+			if at, found := doc.Find(item.Key); found {
+				if !bytes.Equal(edit.after[at.Start:at.End], block) {
+					return refuse("%s block %s %s", target, item.Key, driftRefusal)
+				}
+				owned := slices.ContainsFunc(rows, func(row catalog.RuleBlock) bool {
+					return row.Active && row.Target == target && row.Key == item.Key
+				})
+				if !owned {
+					return refuse("%s block %s exists without an active placement", target, item.Key)
+				}
+			} else {
+				beforeKey, err := e.ruleBeforeKey(item, doc)
+				if err != nil {
+					return nil, err
+				}
+				var addedEOL bool
+				edit.after, addedEOL, err = envfs.InsertBlock(edit.after, block, beforeKey)
+				if err != nil {
+					return refuse("%s: %v", target, err)
+				}
+				created := ""
+				if !edit.exists {
+					created = "file"
+				} else if addedEOL {
+					created = "eol"
+				}
+				found := false
+				for i := range rows {
+					if rows[i].Target == target && rows[i].Key == item.Key {
+						rows[i].Tools, rows[i].Block, rows[i].Created, rows[i].Active = []string{"Codex"}, string(block), created, true
+						found = true
+					}
+				}
+				if !found {
+					rows = append(rows, catalog.RuleBlock{Tools: []string{"Codex"}, Target: target, Key: item.Key, Block: string(block), Created: created, Active: true})
+				}
+			}
+		} else {
+			for i := range rows {
+				row := &rows[i]
+				if !row.Active || row.Target != target {
+					continue
+				}
+				doc, err := envfs.ParseBlocks(edit.after)
+				if err != nil {
+					return refuse("%s: %v", target, err)
+				}
+				at, found := doc.Find(row.Key)
+				if !found || !bytes.Equal(edit.after[at.Start:at.End], []byte(row.Block)) {
+					return refuse("%s block %s %s", target, row.Key, driftRefusal)
+				}
+				edit.after, err = envfs.RemoveBlock(edit.after, row.Key, row.Created == "eol")
+				if err != nil {
+					return refuse("%s: %v", target, err)
+				}
+				row.Active = false
+				if len(edit.after) == 0 {
+					all, err := e.Catalog.RuleBlocksAt(target)
+					if err != nil {
+						return nil, err
+					}
+					if slices.ContainsFunc(all, func(other catalog.RuleBlock) bool { return other.Created == "file" }) {
+						edit.after = nil
+					}
+				}
+			}
+		}
+		if !bytes.Equal(edit.before, edit.after) || edit.exists && edit.after == nil {
+			sha := ""
+			if edit.exists {
+				sum := sha256.Sum256(edit.before)
+				sha = hex.EncodeToString(sum[:])
+			}
+			pl.ops = append(pl.ops, op{Kind: "config", Path: target, Content: edit.after, Mode: edit.mode, SHA: sha, Detail: "project rule file"})
+		}
+	}
+	roots := []*root{}
+	for _, row := range rows {
+		if !row.Active {
+			continue
+		}
+		checkout, gitCommon, ok := scan.Checkout(row.Target)
+		if !ok {
+			continue
+		}
+		rel, err := filepath.Rel(checkout, row.Target)
+		if err != nil {
+			return nil, err
+		}
+		pattern := "/" + filepath.ToSlash(rel)
+		all, err := e.Catalog.ExcludePatterns(gitCommon)
+		if err != nil {
+			return nil, err
+		}
+		if row.Created == "file" || slices.Contains(all, pattern) {
+			roots = append(roots, &root{gitCommon: gitCommon, pattern: pattern})
+		}
+	}
+	pr := &projector{e: e, pl: pl, placement: p}
+	excludes, err := pr.excludes(roots, current)
+	if err != nil {
+		return nil, err
+	}
+	change := catalog.PlacementChange{Placement: p, Blocks: rows, Excludes: excludes}
 	pl.placement = &change
 	pl.commit = func() error {
 		_, err := e.Catalog.SavePlacement(change)

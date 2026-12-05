@@ -118,3 +118,100 @@ func TestSecondSectionLandsInSourceOrder(t *testing.T) {
 		t.Fatalf("sections out of order: %q", body)
 	}
 }
+
+func TestProjectRuleWritesEveryWorktree(t *testing.T) {
+	f := newFixture(t)
+	repo, worktree := repoWithWorktree(t)
+	ws := f.project(repo, worktree)
+	path := f.ruleFile(".agents/runtime/codex.md", "# Fixture note\nRun checks.\n")
+	ref := f.ingestRules("runtime/codex.md", path, "Codex")["rule:runtime/codex.md"]
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: ws, Tools: []string{"Codex"}}))
+	for _, dir := range []string{repo, worktree} {
+		body, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+		if err != nil || !strings.Contains(string(body), "<!-- appraisal:item rule:runtime/codex.md -->") {
+			t.Fatalf("%s AGENTS.md=%q err=%v", dir, body, err)
+		}
+		if status := git(t, dir, "status", "--porcelain"); status != "" {
+			t.Fatalf("%s not ignored: %s", dir, status)
+		}
+	}
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: ws}))
+	for _, dir := range []string{repo, worktree} {
+		if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); !os.IsNotExist(err) {
+			t.Fatalf("%s AGENTS.md remains: %v", dir, err)
+		}
+	}
+}
+
+func TestProjectRuleRefusesTrackedTarget(t *testing.T) {
+	f := newFixture(t)
+	repo, _ := repoWithWorktree(t)
+	ws := f.project(repo)
+	target := filepath.Join(repo, "AGENTS.md")
+	if err := os.WriteFile(target, []byte("# Tracked notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", "AGENTS.md")
+	path := f.ruleFile(".agents/runtime/codex.md", "# Fixture note\n")
+	ref := f.ingestRules("runtime/codex.md", path, "Codex")["rule:runtime/codex.md"]
+	res, err := f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: ws, Tools: []string{"Codex"}})
+	if err != nil || !strings.Contains(res.Refused, "tracked") {
+		t.Fatalf("result=%+v err=%v", res, err)
+	}
+	if body, err := os.ReadFile(target); err != nil || string(body) != "# Tracked notes\n" {
+		t.Fatalf("target=%q err=%v", body, err)
+	}
+}
+
+func TestProjectRuleLeavesHandEditsOutsideBlock(t *testing.T) {
+	f := newFixture(t)
+	repo, _ := repoWithWorktree(t)
+	ws := f.project(repo)
+	target := filepath.Join(repo, "AGENTS.md")
+	if err := os.WriteFile(target, []byte("# My notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := f.ruleFile(".agents/runtime/codex.md", "# Fixture note\n")
+	ref := f.ingestRules("runtime/codex.md", path, "Codex")["rule:runtime/codex.md"]
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: ws, Tools: []string{"Codex"}}))
+	file, err := os.OpenFile(target, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("Hand edit.\n"); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: ws}))
+	if body, err := os.ReadFile(target); err != nil || string(body) != "# My notes\nHand edit.\n" {
+		t.Fatalf("target=%q err=%v", body, err)
+	}
+	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode=%v err=%v", info, err)
+	}
+}
+
+func TestTwoProjectRulesShareOneTarget(t *testing.T) {
+	f := newFixture(t)
+	repo, _ := repoWithWorktree(t)
+	ws := f.project(repo)
+	a := f.ruleFile(".agents/runtime/codex.md", "# First\n")
+	b := f.ruleFile(".agents/runtime/extra.md", "# Second\n")
+	first := f.ingestRules("runtime/codex.md", a, "Codex")["rule:runtime/codex.md"]
+	second := f.ingestRules("runtime/extra.md", b, "Codex")["rule:runtime/extra.md"]
+	for _, ref := range []int64{first.ItemID, second.ItemID} {
+		f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref, WorkspaceID: ws, Tools: []string{"Codex"}}))
+	}
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: first.ItemID, WorkspaceID: ws}))
+	target := filepath.Join(repo, "AGENTS.md")
+	if body, err := os.ReadFile(target); err != nil || !strings.Contains(string(body), "# Second") || strings.Contains(string(body), "# First") {
+		t.Fatalf("after first deactivation=%q err=%v", body, err)
+	}
+	if status := git(t, repo, "status", "--porcelain"); status != "" {
+		t.Fatalf("target no longer ignored: %s", status)
+	}
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: second.ItemID, WorkspaceID: ws}))
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("target remains: %v", err)
+	}
+}

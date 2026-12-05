@@ -369,6 +369,24 @@ func (c *Catalog) ExcludePatterns(gitCommon string) ([]string, error) {
 	return out, rows.Err()
 }
 
+func (c *Catalog) ExcludePatternsExcept(gitCommon string, placementID int64) ([]string, error) {
+	rows, err := c.db.Query(`SELECT pattern FROM catalog_excludes WHERE git_common=?1 AND placement_id<>?2
+		UNION SELECT pattern FROM catalog_exclusion_excludes WHERE git_common=?1 ORDER BY pattern`, gitCommon, placementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var pattern string
+		if err := rows.Scan(&pattern); err != nil {
+			return nil, err
+		}
+		out = append(out, pattern)
+	}
+	return out, rows.Err()
+}
+
 func (c *Catalog) Excludes(placementID int64) ([]Exclude, error) {
 	rows, err := c.db.Query(`SELECT git_common, pattern FROM catalog_excludes WHERE placement_id=? ORDER BY git_common, pattern`, placementID)
 	if err != nil {
