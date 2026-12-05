@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -165,6 +166,29 @@ func suggestFor(e *environment.Env, o suggestOptions, w io.Writer) error {
 
 func suggestItems(e *environment.Env, wsID int64) ([]suggest.Item, error) {
 	placed := map[int64]bool{}
+	global, err := e.Catalog.GlobalWorkspace()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := e.WorkspaceItems(global)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.State != "active" || r.PlacementID == 0 {
+			continue
+		}
+		if wsID != 0 {
+			x, err := e.Catalog.Exclusion(r.ItemID, wsID)
+			if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+				return nil, err
+			}
+			if x.State == "active" {
+				continue
+			}
+		}
+		placed[r.ItemID] = true
+	}
 	if wsID != 0 {
 		rows, err := e.WorkspaceItems(wsID)
 		if err != nil {

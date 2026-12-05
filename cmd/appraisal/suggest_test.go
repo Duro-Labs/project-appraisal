@@ -15,7 +15,7 @@ import (
 func TestEnvSuggestTagsMatchesAndPlaces(t *testing.T) {
 	home := t.TempDir()
 	homes := locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}
-	for _, name := range []string{"go-style", "php-style", "fresh-skill"} {
+	for _, name := range []string{"go-style", "php-style", "fresh-skill", "shared-skill"} {
 		skill := filepath.Join(homes.Claude, "skills", name, "SKILL.md")
 		os.MkdirAll(filepath.Dir(skill), 0o755)
 		os.WriteFile(skill, []byte("---\ndescription: about "+name+"\n---\n# "+name+"\n"), 0o644)
@@ -70,9 +70,22 @@ func TestEnvSuggestTagsMatchesAndPlaces(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(proj, ".claude", "skills", "go-style", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
+	global := filepath.Join(t.TempDir(), "global.json")
+	os.WriteFile(global, []byte(`{"Locations":[{"ID":"claude","Kind":"skill","Scope":"global","Dir":"{claude}/skills","Tools":["Claude","Codex","Cursor"],"Confirmed":true},{"ID":"p-claude","Kind":"skill","Scope":"project","Dir":"{ws}/.claude/skills","Tools":["Claude","Codex","Cursor"],"Confirmed":true}]}`), 0o644)
+	if err := runEnv([]string{"take-over", "global", "--locations", global, "--apply"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if err := runEnv([]string{"activate", "skill:shared-skill", "global", "--locations", global, "--apply"}, env); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := os.OpenFile(tags, os.O_APPEND|os.O_WRONLY, 0o644)
+	f.WriteString("skill\tshared-skill\tcore\tyou\n")
+	f.Close()
 	out.Reset()
-	runEnv([]string{"suggest", proj, "--no-model", "--locations", table}, env)
-	if !strings.Contains(out.String(), "Everything suggested is already placed") {
+	if err := runEnv([]string{"suggest", proj, "--no-model", "--locations", global}, env); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Everything suggested is already placed") || !strings.Contains(out.String(), "[placed] about shared-skill") {
 		t.Fatalf("second run:\n%s", out.String())
 	}
 }
