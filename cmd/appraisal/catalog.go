@@ -47,7 +47,7 @@ func catalogMain(args []string, home, dataHome string) error {
 
 func runCatalog(args []string, env catalogEnv) error {
 	if len(args) == 0 {
-		return fmt.Errorf("catalog needs scan, import or status")
+		return fmt.Errorf("catalog needs scan, import, export, list, show or status")
 	}
 	if env.Out == nil {
 		env.Out = io.Discard
@@ -70,16 +70,16 @@ func runCatalog(args []string, env catalogEnv) error {
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if !slices.Contains([]string{"scan", "status", "import", "list", "show"}, sub) {
+	if !slices.Contains([]string{"scan", "status", "import", "export", "list", "show"}, sub) {
 		return fmt.Errorf("unknown catalog command %q", sub)
 	}
-	if sub == "import" && len(fs.Args()) != 1 {
-		return fmt.Errorf("catalog import needs one inventory file")
+	if (sub == "import" || sub == "export") && len(fs.Args()) != 1 {
+		return fmt.Errorf("catalog %s needs one inventory file", sub)
 	}
 	if sub == "show" && len(fs.Args()) != 1 {
 		return fmt.Errorf("catalog show needs one item key or ID")
 	}
-	if sub != "import" && sub != "show" && len(fs.Args()) != 0 {
+	if sub != "import" && sub != "export" && sub != "show" && len(fs.Args()) != 0 {
 		return fmt.Errorf("catalog %s takes no positional arguments", sub)
 	}
 	st, err := store.Open(filepath.Join(*data, "appraisal.db"))
@@ -103,6 +103,8 @@ func runCatalog(args []string, env catalogEnv) error {
 		return nil
 	case "show":
 		return showItem(c, fs.Arg(0), env.Out)
+	case "export":
+		return exportCatalog(c, fs.Arg(0), env.Host, env.Out)
 	case "scan":
 		cfg := env.Scan
 		if !*noSessions {

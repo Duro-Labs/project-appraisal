@@ -62,3 +62,6 @@ func configFile(path string) bool {
 	}
 	return strings.HasPrefix(filepath.Base(path), ".env")
 }
+
+// Redact masks secrets in a file's content and names what it masked.
+func Redact(path, content string) (string, []string) { return redact(path, content) }

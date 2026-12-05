@@ -82,7 +82,7 @@ func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
 
 func runEnv(args []string, env envEnv) error {
 	if len(args) == 0 {
-		return fmt.Errorf("env needs a command: workspaces, status, imports, activate, deactivate, blank, action, take-over, exclude, unexclude, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills, update-sources or update-rules")
+		return fmt.Errorf("env needs a command: workspaces, status, profile, imports, activate, deactivate, blank, action, take-over, exclude, unexclude, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills, update-sources or update-rules")
 	}
 	if env.Out == nil {
 		env.Out = io.Discard
@@ -105,6 +105,9 @@ func runEnv(args []string, env envEnv) error {
 	}
 	want := map[string]int{"workspaces": 0, "status": 1, "imports": 1, "activate": 2, "deactivate": 2, "blank": 1, "action": 1, "take-over": 1, "exclude": 2, "unexclude": 2, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0, "update-rules": 0}
 	n, ok := want[sub]
+	if sub == "profile" {
+		ok, n = len(pos) > 0, len(pos)
+	}
 	if !ok {
 		return fmt.Errorf("unknown env command %q", sub)
 	}
@@ -181,6 +184,8 @@ func runEnv(args []string, env envEnv) error {
 			}
 		}
 		return doAction(e, req, w)
+	case "profile":
+		return runProfile(e, *data, pos, dry, w)
 	case "blank":
 		id, err := workspaceFor(e, pos[0])
 		if err != nil {

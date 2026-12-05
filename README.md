@@ -37,6 +37,17 @@ Everything the Environment view does is also a command. Items are named by catal
 
 `blank` reports each item it keeps because its tool has no per-project switch (Codex skills, Cursor). MCP servers, agents and Codex features are not catalog items and are not switched off.
 
+## Profiles and sharing
+
+A profile is a named set of placements: `save` records what is active in a workspace, `apply` places the same items with the same tools in another workspace (skipping what is already there), and `remove` deactivates them. Profiles are JSON files under the data folder's `profiles/`.
+
+    ./appraisal env profile save web /path/to/project --apply
+    ./appraisal env profile apply web /path/to/other-project --apply
+    ./appraisal env profile remove web /path/to/other-project --apply
+    ./appraisal env profile list | show web
+
+`catalog export FILE` writes the skills and `RULES.md` sections active in Global as an `agent-inventory/2` file, with secrets masked by the scanner's redaction, for a teammate's `catalog import`. A teammate's whole setup comes the other way through `agent-inventory`.
+
 ## Edit locations
 
 An item can have an edit location: a folder you edit directly for a skill, or the script file for a hook. Set it from the item panel (`Edit location`, then `Set edit location`) or with `appraisal env action '{"Action":"set_source","ItemID":12,"Path":"/path/to/folder"}'`. The catalog row shows `newer in source` when that location differs from the catalog version, and a placement shows `Update from source` when it is behind.
