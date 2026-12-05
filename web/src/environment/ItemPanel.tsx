@@ -94,22 +94,23 @@ function PlacementView({ placement: p, detail, global, onAction }: { placement: 
 }
 
 function Unsupported({ cell }: { cell: Capability }) {
-  return <span className="unsupported"><label><input type="checkbox" disabled />{cell.Tool}</label> <span className="muted">{cell.Tool}: {cell.Reason}</span></span>;
+  return <span className="unsupported"><label><input type="checkbox" disabled />{cell.Tool}</label> <span className="muted">({cell.Reason})</span></span>;
 }
 
 function ExclusionSection({ detail, workspaces, onAction }: { detail: ItemDetail; workspaces: Workspace[]; onAction: (r: ActionRequest) => void }) {
-  const projects = workspaces.filter(w => !w.Global);
-  const cells = (detail.Capabilities ?? []).filter(c => c.Op === 'exclude' && c.Scope === 'project' && c.Kind === detail.Item.Kind);
   const exclusions = detail.Exclusions ?? [];
+  const projects = workspaces.filter(w => !w.Global && !exclusions.some(x => x.WorkspaceID === w.ID && x.State !== 'inactive'));
+  const cells = (detail.Capabilities ?? []).filter(c => c.Op === 'exclude' && c.Scope === 'project' && c.Kind === detail.Item.Kind);
   const globalActive = detail.Placements.some(p => workspaces.find(w => w.ID === p.WorkspaceID)?.Global && (p.State === 'active' || p.State === 'drift'));
   const [project, setProject] = useState(projects[0]?.ID || 0);
+  useEffect(() => { if (!projects.some(w => w.ID === project)) setProject(projects[0]?.ID || 0); }, [projects, project]);
   const [tools, setTools] = useState<string[]>(cells.filter(c => c.Supported).map(c => c.Tool));
   const ItemID = detail.Item.ID;
   if (!globalActive && exclusions.length === 0) return null;
   const toggle = (tool: string, on: boolean) => setTools(current => on ? [...current, tool] : current.filter(t => t !== tool));
   return <section className="exclude"><h3>Exclude from project</h3>
     {exclusions.map(x => <ExclusionView key={x.WorkspaceID} exclusion={x} itemId={ItemID} onAction={onAction} />)}
-    {globalActive && <>
+    {globalActive && projects.length > 0 && <>
       <fieldset><legend>Exclude for</legend>{cells.map(c => c.Supported
         ? <label key={c.Tool}><input type="checkbox" checked={tools.includes(c.Tool)} onChange={e => toggle(c.Tool, e.target.checked)} />{c.Tool}</label>
         : <Unsupported key={c.Tool} cell={c} />)}</fieldset>

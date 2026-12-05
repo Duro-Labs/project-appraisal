@@ -21,7 +21,7 @@ test('take over a Global plugin, exclude it from a project and undo', async ({ p
   await plugin.click();
   const exclude = page.locator('section.exclude');
   await expect(exclude.getByRole('checkbox', { name: 'Codex' })).toBeDisabled();
-  await expect(exclude).toContainText('Codex: plugins for Codex and Cursor are not managed');
+  await expect(exclude).toContainText('Codex (plugins for Codex and Cursor are not managed)');
   await exclude.getByRole('combobox', { name: 'Exclude from' }).selectOption({ label: 'example-app' });
   await exclude.getByRole('button', { name: 'Exclude from project' }).click();
   await apply(page, 'Exclude from project', 'add setting');

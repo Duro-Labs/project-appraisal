@@ -114,7 +114,7 @@ test('plugins exclude from a project with unsupported tools disabled and explain
   const section = (await screen.findByRole('heading', { name: 'Exclude from project' })).parentElement!;
   const codex = within(section).getByRole('checkbox', { name: 'Codex' });
   expect(codex).toBeDisabled();
-  expect(section).toHaveTextContent('Codex: plugins for Codex and Cursor are not managed');
+  expect(section).toHaveTextContent('Codex (plugins for Codex and Cursor are not managed)');
   expect(screen.queryByRole('textbox', { name: 'Edit location' })).toBeNull();
   await userEvent.click(within(section).getByRole('button', { name: 'Exclude from project' }));
   expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'exclude', ItemID: 7, WorkspaceID: 2, Tools: ['Claude'], DryRun: true }));
@@ -130,6 +130,7 @@ test('an exclusion shows its files and offers undo and drift actions', async () 
   await userEvent.click(within(view).getByRole('button', { name: 'Revert drift' }));
   expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'revert_drift', ItemID: 7, WorkspaceID: 2, Kind: 'exclusion' }));
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('combobox', { name: 'Exclude from' })).toBeNull();
   await userEvent.click(within(view).getByRole('button', { name: 'Undo exclusion' }));
   expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'unexclude', ItemID: 7, WorkspaceID: 2 }));
 });
