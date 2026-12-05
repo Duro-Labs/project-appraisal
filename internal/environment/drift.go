@@ -32,6 +32,16 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 	if item.Kind == "hook" {
 		return e.hookDrift(p)
 	}
+	if item.Kind == "plugin" {
+		rows, err := e.Catalog.SettingEntries(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		return settingsDrift(rows), nil
+	}
+	if item.Kind == "memory" {
+		return e.memoryDrift(p)
+	}
 	rows, err := e.Catalog.Projections(p.ID)
 	if err != nil {
 		return nil, err
@@ -165,7 +175,7 @@ func (e *Env) ChooseVersion(req api.ActionRequest) (api.ActionResult, error) {
 		pl.commit = func() error { _, err := e.Catalog.SavePlacement(catalog.PlacementChange{Placement: p}); return err }
 		return e.finish(pl, req)
 	}
-	pl, err := e.project(req.Action, item, ws, p, true, options{})
+	pl, err := e.placementPlan(req.Action, item, ws, p, true, options{})
 	if err != nil {
 		return api.ActionResult{}, err
 	}
@@ -175,15 +185,27 @@ func (e *Env) ChooseVersion(req api.ActionRequest) (api.ActionResult, error) {
 func (e *Env) RevertDrift(req api.ActionRequest) (api.ActionResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if req.Kind == "exclusion" {
+		return e.revertSettingsDrift(req)
+	}
 	item, ws, p, err := e.placed(req)
 	if err != nil {
 		return api.ActionResult{}, err
+	}
+	if item.Kind == "plugin" {
+		if p.State != "active" {
+			return api.ActionResult{}, badRequest("placement is inactive")
+		}
+		return e.revertSettingsDrift(req)
 	}
 	if p.State != "active" {
 		return api.ActionResult{}, badRequest("placement is inactive")
 	}
 	if item.Kind == "hook" {
 		return e.revertHookDrift(req, item, ws, p)
+	}
+	if item.Kind == "memory" {
+		return e.revertMemoryDrift(req, item, ws, p)
 	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {
@@ -293,15 +315,27 @@ func readRoot(root string, previous []catalog.File) ([]catalog.File, []string, e
 func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if req.Kind == "exclusion" {
+		return e.adoptSettingsDrift(req)
+	}
 	item, ws, p, err := e.placed(req)
 	if err != nil {
 		return api.ActionResult{}, err
+	}
+	if item.Kind == "plugin" {
+		if p.State != "active" {
+			return api.ActionResult{}, badRequest("placement is inactive")
+		}
+		return e.adoptSettingsDrift(req)
 	}
 	if p.State != "active" {
 		return api.ActionResult{}, badRequest("placement is inactive")
 	}
 	if item.Kind == "hook" {
 		return e.adoptHookDrift(req, item, ws, p)
+	}
+	if item.Kind == "memory" {
+		return e.adoptMemoryDrift(req, item, ws, p)
 	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {

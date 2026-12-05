@@ -54,6 +54,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/decisions", s.decide)
 	mux.HandleFunc("POST /api/actions", s.withEnv(s.actions))
 	mux.HandleFunc("GET /api/backups", s.withEnv(s.backups))
+	mux.HandleFunc("GET /api/capabilities", s.withEnv(s.capabilities))
 	return loopbackOnly(mux)
 }
 

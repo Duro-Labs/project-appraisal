@@ -53,6 +53,14 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, err)
 		return
 	}
+	activity, err := s.workspaceSessionTimes(rows)
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+	for i := range rows {
+		rows[i].LastSessionAt = activity[rows[i].ID]
+	}
 	writeJSON(w, rows)
 }
 
@@ -83,6 +91,32 @@ func (s *Server) catalogItems(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		catalogError(w, err)
 		return
+	}
+	workspaces, err := s.Catalog.Workspaces()
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+	activity, err := s.workspaceSessionTimes(workspaces)
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+	keys, err := s.Catalog.ItemWorkspaceKeys()
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+	byKey := map[string]int64{}
+	for _, workspace := range workspaces {
+		byKey[workspace.Key] = workspace.ID
+	}
+	for i := range rows {
+		for _, key := range keys[rows[i].ID] {
+			if at := activity[byKey[key]]; at.After(rows[i].LastSessionAt) {
+				rows[i].LastSessionAt = at
+			}
+		}
 	}
 	writeJSON(w, rows)
 }

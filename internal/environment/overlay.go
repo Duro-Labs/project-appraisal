@@ -56,6 +56,12 @@ func (e *Env) WorkspaceItems(workspaceID int64) ([]api.WorkspaceItem, error) {
 			if len(drift) > 0 {
 				row.State = "drift"
 			}
+			if row.Kind == "plugin" {
+				if row.Paths, err = e.settingPaths(p.ID, 0); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if row.Kind == "hook" {
 				entries, err := e.Catalog.ConfigEntries(p.ID)
 				if err != nil {
@@ -76,8 +82,12 @@ func (e *Env) WorkspaceItems(workspaceID int64) ([]api.WorkspaceItem, error) {
 			}
 			roots := []string{}
 			for _, projection := range projections {
-				if !slices.Contains(roots, projection.Root) {
-					roots = append(roots, projection.Root)
+				root := projection.Root
+				if row.Kind == "memory" {
+					root = projection.Path
+				}
+				if !slices.Contains(roots, root) {
+					roots = append(roots, root)
 				}
 			}
 			slices.Sort(roots)
@@ -96,6 +106,9 @@ func (e *Env) WorkspaceItems(workspaceID int64) ([]api.WorkspaceItem, error) {
 			}
 			row.Paths = paths
 		}
+	}
+	if out, err = e.overlayExclusions(workspaceID, out); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(out, func(a, b api.WorkspaceItem) int { return compareOverlay(a.Kind, a.Name, b.Kind, b.Name) })
 	return out, nil
@@ -157,6 +170,7 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 	if err != nil {
 		return detail, err
 	}
+	detail.Capabilities = kindCapabilities(info.Kind)
 	src, err := e.sourceStatus(info)
 	if err != nil {
 		return detail, err
@@ -172,7 +186,12 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 			return detail, err
 		}
 		locations, roots := []string{}, []string{}
-		if info.Kind == "hook" {
+		if info.Kind == "plugin" {
+			locations = slices.Clone(p.Tools)
+			if roots, err = e.settingPaths(p.ID, 0); err != nil {
+				return detail, err
+			}
+		} else if info.Kind == "hook" {
 			locations = slices.Clone(p.Tools)
 			entries, err := e.Catalog.ConfigEntries(p.ID)
 			if err != nil {
@@ -192,8 +211,12 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 				if !slices.Contains(locations, row.Location) {
 					locations = append(locations, row.Location)
 				}
-				if !slices.Contains(roots, row.Root) {
-					roots = append(roots, row.Root)
+				root := row.Root
+				if info.Kind == "memory" {
+					root = row.Path
+				}
+				if !slices.Contains(roots, root) {
+					roots = append(roots, root)
 				}
 			}
 		}
@@ -208,6 +231,9 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 			state = "drift"
 		}
 		detail.Placements = append(detail.Placements, api.Placement{ID: p.ID, WorkspaceID: ws.ID, VersionID: p.VersionID, Workspace: ws.Name, State: state, Tools: p.Tools, Locations: locations, Paths: roots, Drift: drift, Follow: !p.Pinned, Behind: behind(src, p)})
+	}
+	if detail.Exclusions, err = e.itemExclusions(id); err != nil {
+		return detail, err
 	}
 	detail.FoundIn = []api.FoundIn{}
 	workspaces, err := e.Catalog.Workspaces()

@@ -177,3 +177,65 @@ func TestEnvUpdateSourcesPrintsFinishedUpdatesBeforeAnError(t *testing.T) {
 		t.Fatalf("output before the error:\n%s", out.String())
 	}
 }
+
+func TestEnvExcludeAndPluginTakeOverCommands(t *testing.T) {
+	home := t.TempDir()
+	var out bytes.Buffer
+	env := envEnv{Home: home, DataDir: filepath.Join(t.TempDir(), "data"), Host: "h", Out: &out,
+		Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}}
+	if err := runEnv([]string{"take-over", "global", "--kind", "plugin"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "refused: no unmanaged plugin switches to take over\n" {
+		t.Fatalf("take-over output: %q", out.String())
+	}
+	if err := runEnv([]string{"exclude", "plugin:nothing@market", "global"}, env); err == nil || !strings.Contains(err.Error(), `no item "plugin:nothing@market"`) {
+		t.Fatalf("unknown item: %v", err)
+	}
+}
+
+func TestEnvTakeOverMemoryKindAndExpect(t *testing.T) {
+	home := t.TempDir()
+	app := filepath.Join(home, "projects", "example-app")
+	os.MkdirAll(app, 0o755)
+	homes := locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}
+	memory := filepath.Join(homes.Claude, "projects", scan.ClaudeProjectName(app), "memory")
+	os.MkdirAll(memory, 0o755)
+	os.WriteFile(filepath.Join(memory, "deploy-notes.md"), []byte("---\nname: Deploy notes\n---\nInvented fact.\n"), 0o644)
+	os.WriteFile(filepath.Join(memory, "MEMORY.md"), []byte("- [Deploy notes](deploy-notes.md)\n"), 0o644)
+	data := filepath.Join(t.TempDir(), "data")
+	var out bytes.Buffer
+	cat := catalogEnv{Home: home, DataDir: data, Host: "h", CodexHome: homes.Codex, Out: &out,
+		Scan: scan.Config{ClaudeHome: homes.Claude, CodexHome: homes.Codex, CursorHome: homes.Cursor, SharedHome: homes.Agents, Workspaces: []string{app}}}
+	if err := runCatalog([]string{"scan", "--no-sessions", "--no-set-repos"}, cat); err != nil {
+		t.Fatal(err)
+	}
+	env := envEnv{Home: home, DataDir: data, Host: "h", Homes: homes, Out: &out}
+	out.Reset()
+	if err := runEnv([]string{"take-over", app, "--kind", "memory"}, env); err != nil {
+		t.Fatal(err)
+	}
+	digest := ""
+	for _, line := range strings.Split(out.String(), "\n") {
+		if after, ok := strings.CutPrefix(line, "digest "); ok {
+			digest = after
+		}
+	}
+	if !strings.Contains(out.String(), "claim_memory") || digest == "" {
+		t.Fatalf("dry run output:\n%s", out.String())
+	}
+	out.Reset()
+	if err := runEnv([]string{"take-over", app, "--kind", "memory", "--apply", "--expect", "0000"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "refused: the plan changed since the dry run") {
+		t.Fatalf("stale expect output:\n%s", out.String())
+	}
+	out.Reset()
+	if err := runEnv([]string{"take-over", app, "--kind", "memory", "--apply", "--expect", digest}, env); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "APPLIED") {
+		t.Fatalf("apply output:\n%s", out.String())
+	}
+}

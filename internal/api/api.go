@@ -49,6 +49,7 @@ type Workspace struct {
 	Paths             []string
 	Counts            map[string]int
 	TakenOver         map[string]time.Time
+	LastSessionAt     time.Time
 }
 
 type WorkspaceItem struct {
@@ -58,6 +59,14 @@ type WorkspaceItem struct {
 	State, Reason, Builtin  string
 	Paths                   []string
 	PlacementID, VersionID  int64
+	Exclusion               *Exclusion
+}
+
+type Exclusion struct {
+	WorkspaceID      int64
+	Workspace, State string
+	Tools, Paths     []string
+	Drift            []DriftFile
 }
 
 type CatalogItem struct {
@@ -69,6 +78,7 @@ type CatalogItem struct {
 	Source, SourceState          string
 	SourceError                  string
 	Placements                   []PlacementSummary
+	LastSessionAt                time.Time
 }
 
 type PlacementSummary struct {
@@ -126,6 +136,14 @@ type ItemDetail struct {
 	Source, SourceState string
 	SourceError         string
 	SourceVersionID     int64
+	Capabilities        []Capability
+	Exclusions          []Exclusion
+}
+
+type Capability struct {
+	Tool, Kind, Scope, Op string
+	Supported             bool
+	Setting, Reason       string
 }
 
 type DiffRow struct {
@@ -157,6 +175,8 @@ const (
 	ActionSetSource        = "set_source"
 	ActionFollowSource     = "follow_source"
 	ActionUpdateFromSource = "update_from_source"
+	ActionExclude          = "exclude"
+	ActionUnexclude        = "unexclude"
 )
 
 type ActionRequest struct {
@@ -165,12 +185,14 @@ type ActionRequest struct {
 	ItemID, WorkspaceID, VersionID int64
 	Tools                          []string
 	Path, Kind, Run                string
+	Expect                         string
 }
 
 type Change struct{ Op, Path, Detail string }
 
 type ActionResult struct {
 	Action, Refused, Run, BackupDir string
+	Digest                          string
 	DryRun                          bool
 	Changes                         []Change
 	Warnings, Backups, Commands     []string

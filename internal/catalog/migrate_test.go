@@ -9,14 +9,14 @@ import (
 
 func TestOpenMigratesFreshDatabase(t *testing.T) {
 	c := open(t)
-	var version int
-	if err := c.db.QueryRow(`SELECT MAX(version) FROM catalog_migrations`).Scan(&version); err != nil {
+	var version, applied int
+	if err := c.db.QueryRow(`SELECT MAX(version), COUNT(*) FROM catalog_migrations`).Scan(&version, &applied); err != nil {
 		t.Fatal(err)
 	}
-	if version != len(migrations) {
-		t.Fatalf("migration version = %d, want %d", version, len(migrations))
+	if last := migrations[len(migrations)-1].version; version != last || applied != len(migrations) {
+		t.Fatalf("migrations: max %d of %d applied, want %d of %d", version, applied, last, len(migrations))
 	}
-	for _, table := range []string{"catalog_findings", "catalog_hook_bindings", "catalog_rule_blocks", "catalog_placements", "catalog_projections", "catalog_excludes", "catalog_takeovers", "catalog_backup_runs", "catalog_backups"} {
+	for _, table := range []string{"catalog_findings", "catalog_hook_bindings", "catalog_rule_blocks", "catalog_placements", "catalog_projections", "catalog_excludes", "catalog_takeovers", "catalog_backup_runs", "catalog_backups", "catalog_memory_lines", "catalog_exclusions", "catalog_setting_entries", "catalog_exclusion_excludes"} {
 		var n int
 		if err := c.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil {
 			t.Fatal(err)

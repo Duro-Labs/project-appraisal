@@ -79,6 +79,7 @@ export interface Workspace {
   Paths: string[];
   Counts: { [key: string]: number /* int */};
   TakenOver: { [key: string]: string};
+  LastSessionAt: string;
 }
 export interface WorkspaceItem {
   ItemID: number /* int64 */;
@@ -92,6 +93,15 @@ export interface WorkspaceItem {
   Paths: string[];
   PlacementID: number /* int64 */;
   VersionID: number /* int64 */;
+  Exclusion?: Exclusion;
+}
+export interface Exclusion {
+  WorkspaceID: number /* int64 */;
+  Workspace: string;
+  State: string;
+  Tools: string[];
+  Paths: string[];
+  Drift: DriftFile[];
 }
 export interface CatalogItem {
   ID: number /* int64 */;
@@ -106,6 +116,7 @@ export interface CatalogItem {
   SourceState: string;
   SourceError: string;
   Placements: PlacementSummary[];
+  LastSessionAt: string;
 }
 export interface PlacementSummary {
   WorkspaceID: number /* int64 */;
@@ -173,6 +184,17 @@ export interface ItemDetail {
   SourceState: string;
   SourceError: string;
   SourceVersionID: number /* int64 */;
+  Capabilities: Capability[];
+  Exclusions: Exclusion[];
+}
+export interface Capability {
+  Tool: string;
+  Kind: string;
+  Scope: string;
+  Op: string;
+  Supported: boolean;
+  Setting: string;
+  Reason: string;
 }
 export interface DiffRow {
   Op: string;
@@ -204,6 +226,8 @@ export const ActionRestoreBackup = "restore_backup";
 export const ActionSetSource = "set_source";
 export const ActionFollowSource = "follow_source";
 export const ActionUpdateFromSource = "update_from_source";
+export const ActionExclude = "exclude";
+export const ActionUnexclude = "unexclude";
 export interface ActionRequest {
   Action: string;
   DryRun: boolean;
@@ -214,6 +238,7 @@ export interface ActionRequest {
   Path: string;
   Kind: string;
   Run: string;
+  Expect: string;
 }
 export interface Change {
   Op: string;
@@ -225,6 +250,7 @@ export interface ActionResult {
   Refused: string;
   Run: string;
   BackupDir: string;
+  Digest: string;
   DryRun: boolean;
   Changes: Change[];
   Warnings: string[];

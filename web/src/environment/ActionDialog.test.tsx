@@ -52,3 +52,14 @@ test('an applied action without a backup run says only Applied', async () => {
   expect(await within(dialog).findByText('Applied')).toBeInTheDocument();
   expect(within(dialog).queryByText(/backup/)).toBeNull();
 });
+
+test('apply sends the dry run digest so a changed plan is refused', async () => {
+  const action = vi.fn().mockResolvedValueOnce(result({ Digest: 'abc123', Changes: [{ Op: 'claim_memory', Path: '/h/.claude/projects/p/memory/deploy-notes.md', Detail: '' }] }))
+    .mockResolvedValueOnce(result({ DryRun: false, Refused: 'the plan changed since the dry run: review it again' }));
+  render(<ApiContext.Provider value={{ ...stubApi, action }}><ActionDialog request={request('take_over', { WorkspaceID: 2, Kind: 'memory' })} onClose={() => {}} /></ApiContext.Provider>);
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByRole('list', { name: 'Changes' })).toHaveTextContent('claim memory /h/.claude/projects/p/memory/deploy-notes.md');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ DryRun: false, Expect: 'abc123' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('the plan changed since the dry run');
+});

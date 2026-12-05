@@ -45,8 +45,19 @@ type hookPlanner struct {
 }
 
 func (e *Env) placementPlan(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool, opts options) (*plan, error) {
+	if activate && !ws.Global {
+		if why, err := e.excludedHere(item, ws); err != nil || why != "" {
+			return &plan{action: action, refused: why}, err
+		}
+	}
 	if item.Kind == "hook" {
 		return e.projectHook(action, item, ws, p, activate)
+	}
+	if item.Kind == "plugin" {
+		return e.projectPlugin(action, item, ws, p, activate)
+	}
+	if item.Kind == "memory" {
+		return e.projectMemory(action, item, ws, p, activate)
 	}
 	return e.project(action, item, ws, p, activate, opts)
 }

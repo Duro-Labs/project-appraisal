@@ -4,6 +4,8 @@ Measures where AI spend goes. `appraisal sweep` reads every local Claude Code, C
 
 The **Environment** view lists the skills, rules, memories, hooks and plugins found in each workspace and in the catalog. It shows which files are already in the catalog, which are built into a tool, and why a file was not ingested. Catalog items can have several versions from this machine or imported inventories, with origins and file diffs. Catalog scanning and browsing do not change the agent files on disk. The Environment view also acts on them: it activates skills globally or per project, shows drift between the catalog and the files on disk, takes a workspace over and restores backups. Every action shows a dry run first. Applied actions are backed up under the data folder's `backups/`, and backups are never pruned. Nothing is written until the location table in `internal/locations/locations.json` has been confirmed by `appraisal env probe-locations`.
 
+Sessions default to most recent activity in each group tree, with a Most tokens option. Environment workspaces and Catalog items default to recent session activity, with a Name option. Workspace activity uses the latest session whose working directory is inside that project; a catalog item uses the latest activity in a workspace where an origin was recorded. Global stays first in the workspace list, and entries without matching sessions follow dated entries.
+
     make build                     # builds web assets with Node, then the Go binary
     go build -o appraisal ./cmd/appraisal  # also works with committed web assets; no Node needed
     ./appraisal sweep              # incremental; JEV judges uncertain pairs (budget --max-judgments, default 500)
@@ -33,6 +35,24 @@ Global hook placements manage individual entries in Claude's `settings.json` and
 `Take over hooks` claims scanned entries in place, so existing hooks keep running during the action. It removes unmanaged entries without a script and refuses entries whose script exists but is absent from the catalog until the next scan. An owned entry can drift as `missing`, `changed`, `reformatted`, `duplicated` or `unreadable`; use Adopt drift to record the current entry or Revert drift to restore the recorded bytes. Codex requires trust again for new or moved hook entries, and the app does not trust them itself.
 
 The CLI equivalent is `appraisal env take-over global --kind hook` for a dry run, or `appraisal env take-over global --kind hook --apply` to write.
+
+## Plugins and project exclusion
+
+Claude plugins are switched by members of `enabledPlugins`: Global placements own a member in `~/.claude/settings.json`, project placements one in each worktree's `.claude/settings.local.json`. Ownership is the exact member; every other byte of the file, including hook entries, is left as it is. Codex and Cursor plugins are not managed. `Take over plugins` claims each `true` member naming an installed catalog plugin in place, without writing; `false` members are listed and left alone. An owned member drifts as `missing`, `changed` or `unreadable`.
+
+An item active in Global can be excluded from one project with `Exclude from project`, for the tools whose capability the item panel shows as supported: a Claude plugin gets `"<plugin>": false` in `enabledPlugins`, a Claude skill `"<skill>": "off"` in `skillOverrides`. Both go into the project's `.claude/settings.local.json`; a tracked copy of that file is refused, and an untracked one is added to `.git/info/exclude`. Rules and memories are reported unsupported until their Global layout gives Claude a whole file to exclude. `Undo exclusion` removes what the exclusion added. The capability table is at `GET /api/capabilities`.
+
+    ./appraisal env take-over global --kind plugin                    # dry run; add --apply to write
+    ./appraisal env exclude plugin:NAME@MARKET /path/to/project      # dry run; add --apply to write
+    ./appraisal env unexclude plugin:NAME@MARKET /path/to/project --apply
+
+## Memories
+
+Memory placements manage Claude project memories: one file in the project's memory folder under `~/.claude/projects/<key>/memory/` and the one line in `MEMORY.md` that links it. Claude keeps one memory folder per git repository, so all worktrees of a project share it. Claude has no global memory folder, and Codex and Cursor memories are not supported. A project whose settings move the memory folder (`autoMemoryDirectory`) is refused. A memory file the catalog does not own is never drift and is never removed, and hand-written index lines and prose keep their bytes. Adding a memory creates the folder and `MEMORY.md` when they are missing; deactivating removes the owned file and line, and removes `MEMORY.md` only if the catalog created it and it is now empty. Folders are left in place.
+
+`Take over memories` on a project claims the scanned memory files and their index lines in place and writes nothing; files the last scan has not seen are listed and stay unmanaged until a rescan. An owned memory can drift as `missing` or `changed`, and its line as `missing`, `reworded`, `duplicated` or `unreadable`. Every write and claim rechecks its file and the index right before it happens and fails the run if a session changed them since the plan; a session that writes in the instant between the recheck and the write can still lose that write, and the backup run holds the previous bytes.
+
+Apply sends the dry run's digest, so a plan that changed since the review is refused. In the CLI, a dry run prints `digest <hex>`; pass it back with `--expect`: `appraisal env take-over /path/to/project --kind memory`, then `appraisal env take-over /path/to/project --kind memory --apply --expect <hex>`.
 
 Reads `~/.claude/projects` plus any archived copies unpacked to `<data>/archives/claude/<name>/projects` (a session already present live is never replaced by its archived copy), `$CODEX_HOME` (default `~/.codex`) and every Hermes profile `state.db` under `$HERMES_HOME` (default `$XDG_DATA_HOME/hermes` if present, else `~/.hermes`), all read-only. Writes only `$XDG_DATA_HOME/project-appraisal/appraisal.db` (default `~/.local/share/project-appraisal/`).
 

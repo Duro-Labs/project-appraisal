@@ -17,6 +17,7 @@ main{min-height:calc(100vh - 54px)}
 .detail-column{padding:16px 24px;min-width:0;overflow:auto}
 .search-label{display:grid;gap:5px}
 .search-label input{width:100%}
+.sort-label{display:grid;gap:4px;margin:10px 0}
 .tree-list{display:grid;gap:2px}
 .tree-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border:0;background:transparent;padding:8px}
 .tree-row[aria-current="true"]{background:var(--sel)}
