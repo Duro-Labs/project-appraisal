@@ -36,3 +36,11 @@ test('a project workspace offers memory take-over and Global does not', async ()
   await userEvent.click(screen.getByRole('button', { name: 'Take over memories' }));
   expect(action).toHaveBeenCalledWith(expect.objectContaining({ Action: 'take_over', WorkspaceID: 2, Kind: 'memory', DryRun: true }));
 });
+
+test('Global workspace offers rule take-over', async () => {
+  const action = vi.fn().mockResolvedValue({ Action: 'take_over', Refused: '', Run: '', BackupDir: '', Digest: '', DryRun: true, Changes: [], Warnings: [], Backups: [], Commands: [] });
+  const api = { ...stubApi, workspaces: vi.fn().mockResolvedValue([{ ID: 1, Key: 'global', Name: 'Global', Remote: '', Global: true, Paths: [], Counts: {}, TakenOver: {} }]), workspaceItems: vi.fn().mockResolvedValue([]), action };
+  render(<ApiContext.Provider value={api}><EnvironmentView /></ApiContext.Provider>);
+  await userEvent.click(await screen.findByRole('button', { name: 'Take over rules' }));
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({ Action: 'take_over', WorkspaceID: 1, Kind: 'rule', DryRun: true }));
+});
