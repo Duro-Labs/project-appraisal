@@ -20,7 +20,7 @@ const (
 )
 
 type Block struct {
-	Key                             string
+	Key                            string
 	Start, BodyStart, BodyEnd, End int
 }
 
