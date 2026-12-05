@@ -312,3 +312,48 @@ func TestMdcRuleProjectsAsFile(t *testing.T) {
 		t.Fatalf("created cursor folder remains: %v", err)
 	}
 }
+
+func TestMakeRuleGlobalForClaudeAndCodex(t *testing.T) {
+	f := newFixture(t)
+	path := f.ruleFile(".agents/RULES.md", fixtureRules)
+	refs := f.ingestRules("RULES.md", path, "Claude", "Codex")
+	var key string
+	for k := range refs {
+		if strings.Contains(k, "commit") {
+			key = k
+		}
+	}
+	ref := refs[key]
+	agents := filepath.Join(f.homes.Codex, "AGENTS.md")
+	if err := os.WriteFile(agents, []byte("# My notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	claude := filepath.Join(f.homes.Claude, "rules", "rules-commit-style.md")
+	dry := f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Claude", "Codex"}, DryRun: true}))
+	var paths []string
+	for _, c := range dry.Changes {
+		paths = append(paths, c.Op+" "+c.Path)
+	}
+	want := []string{"config " + agents, "mkdir " + filepath.Dir(claude), "config " + claude}
+	slices.Sort(paths)
+	slices.Sort(want)
+	if !slices.Equal(paths, want) {
+		t.Fatalf("changes %v, want %v", paths, want)
+	}
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Claude", "Codex"}}))
+	body, err := os.ReadFile(claude)
+	if err != nil || !strings.HasPrefix(string(body), "<!-- appraisal:item "+key+" -->") || !strings.Contains(string(body), "Short subjects.") {
+		t.Fatalf("claude rule file %q err=%v", body, err)
+	}
+	p, _ := f.c.Placement(ref.ItemID, f.global)
+	if d, err := f.env.Drift(p.ID); err != nil || len(d) != 0 {
+		t.Fatalf("drift %+v %v", d, err)
+	}
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: f.global}))
+	if _, err := os.Lstat(claude); !os.IsNotExist(err) {
+		t.Fatalf("claude rule file left behind: %v", err)
+	}
+	if after, _ := os.ReadFile(agents); string(after) != "# My notes\n" {
+		t.Fatalf("AGENTS.md after deactivate %q", after)
+	}
+}

@@ -42,16 +42,23 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 	if item.Name == "AGENTS.md" && slices.Contains(p.Tools, "Codex") || item.Name == "CLAUDE.md" && slices.Contains(p.Tools, "Claude") {
 		return refuse("this is the file the catalog writes")
 	}
-	if !slices.Contains(p.Tools, "Codex") || len(p.Tools) != 1 {
-		return refuse("Global rule placement for these tools awaits the Claude rules probe")
-	}
-	if !slices.Contains(item.Tools, "Codex") {
-		return refuse("%s is not written for Codex", item.Name)
-	}
 	if strings.HasSuffix(item.Name, ".rules") {
 		return refuse("Codex execution policy rules are not projected")
 	}
-	target := filepath.Join(e.Homes.Codex, "AGENTS.md")
+	var targets []ruleTarget
+	for _, tool := range p.Tools {
+		if !slices.Contains(item.Tools, tool) {
+			return refuse("%s is not written for %s", item.Name, tool)
+		}
+		switch tool {
+		case "Codex":
+			targets = append(targets, ruleTarget{path: filepath.Join(e.Homes.Codex, "AGENTS.md"), tools: []string{"Codex"}})
+		case "Claude":
+			targets = append(targets, ruleTarget{path: globalClaudeRuleFile(e.Homes.Claude, item), tools: []string{"Claude"}})
+		default:
+			return refuse("Global rule placement for %s is not supported", tool)
+		}
+	}
 	rows := []catalog.RuleBlock{}
 	if p.ID != 0 {
 		var err error
@@ -60,10 +67,14 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 			return nil, err
 		}
 	}
-	edit, err := e.openRuleEdit(target)
-	if err != nil {
-		return refuse("%s: %v", target, err)
+	if !activate {
+		for _, row := range rows {
+			if row.Active && !slices.ContainsFunc(targets, func(t ruleTarget) bool { return t.path == row.Target }) {
+				targets = append(targets, ruleTarget{path: row.Target, tools: row.Tools})
+			}
+		}
 	}
+	var content []byte
 	if activate {
 		files, err := e.Catalog.VersionFiles(p.VersionID)
 		if err != nil {
@@ -72,77 +83,116 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 		if len(files) != 1 || files[0].Absent || len(files[0].Redacted) != 0 {
 			return refuse("%s has no single stored rule file", item.Name)
 		}
-		key := item.Key
-		owner, err := e.Catalog.BlockOwner(target, key)
-		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+		content = files[0].Content
+	}
+	for _, t := range targets {
+		var why string
+		var err error
+		rows, why, err = e.globalRuleTarget(pl, item, p, rows, t, content, activate)
+		if err != nil {
 			return nil, err
 		}
+		if why != "" {
+			return refuse("%s", why)
+		}
+	}
+	change := catalog.PlacementChange{Placement: p, Blocks: rows}
+	pl.placement = &change
+	pl.commit = func() error {
+		_, err := e.Catalog.SavePlacement(change)
+		return err
+	}
+	return pl, nil
+}
+
+// globalClaudeRuleFile gives each Global Claude rule its own file, so claudeMdExcludes can drop exactly one.
+func globalClaudeRuleFile(claudeHome string, item catalog.ItemInfo) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSuffix(strings.Replace(item.Name, ".md#", "-", 1), ".md")) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('-')
+		}
+	}
+	return filepath.Join(claudeHome, "rules", strings.Trim(b.String(), "-")+".md")
+}
+
+func (e *Env) globalRuleTarget(pl *plan, item catalog.ItemInfo, p catalog.Placement, rows []catalog.RuleBlock, t ruleTarget, content []byte, activate bool) ([]catalog.RuleBlock, string, error) {
+	target, key := t.path, item.Key
+	edit, err := e.openRuleEdit(target)
+	if err != nil {
+		return rows, fmt.Sprintf("%s: %v", target, err), nil
+	}
+	if activate {
+		owner, err := e.Catalog.BlockOwner(target, key)
+		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+			return rows, "", err
+		}
 		if err == nil && owner != p.ID {
-			return refuse("%s block %s is already managed", target, key)
+			return rows, fmt.Sprintf("%s block %s is already managed", target, key), nil
 		}
 		doc, err := envfs.ParseBlocks(edit.after)
 		if err != nil {
-			return refuse("%s: %v", target, err)
+			return rows, fmt.Sprintf("%s: %v", target, err), nil
 		}
-		block, err := envfs.RenderBlock(key, files[0].Content, doc.EOL)
+		block, err := envfs.RenderBlock(key, content, doc.EOL)
 		if err != nil {
-			return refuse("%s: %v", target, err)
+			return rows, fmt.Sprintf("%s: %v", target, err), nil
 		}
 		if at, found := doc.Find(key); found {
 			if !bytes.Equal(edit.after[at.Start:at.End], block) {
-				return refuse("%s block %s %s", target, key, driftRefusal)
+				return rows, fmt.Sprintf("%s block %s %s", target, key, driftRefusal), nil
 			}
-			owned := false
-			for _, row := range rows {
-				owned = owned || row.Active && row.Target == target && row.Key == key
-			}
+			owned := slices.ContainsFunc(rows, func(row catalog.RuleBlock) bool { return row.Active && row.Target == target && row.Key == key })
 			if !owned {
-				return refuse("%s block %s exists without an active placement", target, key)
+				return rows, fmt.Sprintf("%s block %s exists without an active placement", target, key), nil
 			}
-		} else {
-			var addedEOL bool
-			beforeKey, err := e.ruleBeforeKey(item, doc)
-			if err != nil {
-				return nil, err
+			return rows, "", nil
+		}
+		beforeKey, err := e.ruleBeforeKey(item, doc)
+		if err != nil {
+			return rows, "", err
+		}
+		var addedEOL bool
+		edit.after, addedEOL, err = envfs.InsertBlock(edit.after, block, beforeKey)
+		if err != nil {
+			return rows, fmt.Sprintf("%s: %v", target, err), nil
+		}
+		created := ""
+		if !edit.exists {
+			created = "file"
+		} else if addedEOL {
+			created = "eol"
+		}
+		updated := false
+		for i := range rows {
+			if rows[i].Target == target && rows[i].Key == key {
+				rows[i].Tools, rows[i].Block, rows[i].Created, rows[i].Active = t.tools, string(block), created, true
+				updated = true
 			}
-			edit.after, addedEOL, err = envfs.InsertBlock(edit.after, block, beforeKey)
-			if err != nil {
-				return refuse("%s: %v", target, err)
-			}
-			created := ""
-			if !edit.exists {
-				created = "file"
-			} else if addedEOL {
-				created = "eol"
-			}
-			updated := false
-			for i := range rows {
-				if rows[i].Target == target && rows[i].Key == key {
-					rows[i].Tools, rows[i].Block, rows[i].Created, rows[i].Active = []string{"Codex"}, string(block), created, true
-					updated = true
-				}
-			}
-			if !updated {
-				rows = append(rows, catalog.RuleBlock{Tools: []string{"Codex"}, Target: target, Key: key, Block: string(block), Created: created, Active: true})
-			}
+		}
+		if !updated {
+			rows = append(rows, catalog.RuleBlock{Tools: t.tools, Target: target, Key: key, Block: string(block), Created: created, Active: true})
 		}
 	} else {
 		for i := range rows {
 			row := &rows[i]
-			if !row.Active {
+			if !row.Active || row.Target != target {
 				continue
 			}
 			doc, err := envfs.ParseBlocks(edit.after)
 			if err != nil {
-				return refuse("%s: %v", target, err)
+				return rows, fmt.Sprintf("%s: %v", target, err), nil
 			}
 			at, found := doc.Find(row.Key)
 			if !found || !bytes.Equal(edit.after[at.Start:at.End], []byte(row.Block)) {
-				return refuse("%s block %s %s", target, row.Key, driftRefusal)
+				return rows, fmt.Sprintf("%s block %s %s", target, row.Key, driftRefusal), nil
 			}
 			edit.after, err = envfs.RemoveBlock(edit.after, row.Key, row.Created == "eol")
 			if err != nil {
-				return refuse("%s: %v", target, err)
+				return rows, fmt.Sprintf("%s: %v", target, err), nil
 			}
 			row.Active = false
 			if row.Created == "file" && len(edit.after) == 0 {
@@ -156,15 +206,14 @@ func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.Works
 			sum := sha256.Sum256(edit.before)
 			sha = hex.EncodeToString(sum[:])
 		}
-		pl.ops = append(pl.ops, op{Kind: "config", Path: target, Content: edit.after, Mode: edit.mode, SHA: sha, Detail: "Codex rule file"})
+		if !edit.exists && filepath.Base(filepath.Dir(target)) == "rules" {
+			if _, err := os.Lstat(filepath.Dir(target)); errors.Is(err, fs.ErrNotExist) {
+				pl.ops = append(pl.ops, op{Kind: "mkdir", Path: filepath.Dir(target)})
+			}
+		}
+		pl.ops = append(pl.ops, op{Kind: "config", Path: target, Content: edit.after, Mode: edit.mode, SHA: sha, Detail: strings.Join(t.tools, " + ") + " rule file"})
 	}
-	change := catalog.PlacementChange{Placement: p, Blocks: rows}
-	pl.placement = &change
-	pl.commit = func() error {
-		_, err := e.Catalog.SavePlacement(change)
-		return err
-	}
-	return pl, nil
+	return rows, "", nil
 }
 
 func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool) (*plan, error) {
