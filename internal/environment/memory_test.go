@@ -1,11 +1,13 @@
 package environment
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"appraisal/internal/api"
 	"appraisal/internal/catalog"
 	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
@@ -99,4 +101,197 @@ func TestMemoryFoldersRefusals(t *testing.T) {
 	}
 }
 
-var _ = catalog.ErrNotFound
+const deployLine = "- [Deploy notes](deploy-notes.md) — How deploys are run"
+
+func TestAddMemoryWritesFileAndIndexLine(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	res := h.add(ref.ItemID, false)
+	if got := h.read("deploy-notes.md"); got != deployNotes {
+		t.Fatalf("file %q", got)
+	}
+	if info, _ := os.Stat(filepath.Join(h.dir, "deploy-notes.md")); info.Mode().Perm() != 0o644 {
+		t.Fatalf("mode %v", info.Mode())
+	}
+	if got := h.read("MEMORY.md"); got != deployLine+"\n" {
+		t.Fatalf("index %q", got)
+	}
+	p, _ := h.c.Placement(ref.ItemID, h.ws)
+	lines, _ := h.c.MemoryLines(p.ID)
+	if len(lines) != 1 || !lines[0].Created || !lines[0].Active || lines[0].Line != deployLine || lines[0].File != "deploy-notes.md" {
+		t.Fatalf("lines %+v", lines)
+	}
+	n := len(res.Changes)
+	if res.Run == "" || n != 5 || res.Changes[0].Op != "mkdir" || res.Changes[n-2].Op != "memory_file" || res.Changes[n-1].Op != "memory_index" {
+		t.Fatalf("changes %+v", res.Changes)
+	}
+}
+
+func TestAddMemoryKeepsOtherFilesAndLines(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.write("other.md", "---\nname: Other\n---\nnot in the catalog\n")
+	index := "# Project memory\n\nAsk before deploying on Fridays.\n- [Other](other.md) — hand-added\n"
+	h.write("MEMORY.md", index)
+	before := tree(t, h.dir)
+	h.add(ref.ItemID, false)
+	if got := h.read("other.md"); got != "---\nname: Other\n---\nnot in the catalog\n" {
+		t.Fatalf("other.md %q", got)
+	}
+	if got := h.read("MEMORY.md"); got != index+deployLine+"\n" {
+		t.Fatalf("index %q", got)
+	}
+	h.remove(ref.ItemID, false)
+	sameTree(t, "folder after deactivate", before, tree(t, h.dir))
+}
+
+func TestDeactivateRestoresFolderByteForByte(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	os.MkdirAll(h.dir, 0o755)
+	before := tree(t, h.dir)
+	h.add(ref.ItemID, false)
+	h.remove(ref.ItemID, false)
+	sameTree(t, "folder", before, tree(t, h.dir))
+	if _, err := os.Stat(h.index); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created index left behind: %v", err)
+	}
+	h.add(ref.ItemID, false)
+	if got := h.read("MEMORY.md"); got != deployLine+"\n" {
+		t.Fatalf("index after re-adding %q", got)
+	}
+}
+
+func TestRoundTripRestoresLinePosition(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.add(ref.ItemID, false)
+	index := "# Notes\n" + deployLine + "\nhand line\n"
+	os.WriteFile(h.index, []byte(index), 0o644)
+	h.remove(ref.ItemID, false)
+	if got := h.read("MEMORY.md"); got != "# Notes\nhand line\n" {
+		t.Fatalf("after remove %q", got)
+	}
+	h.add(ref.ItemID, false)
+	if got := h.read("MEMORY.md"); got != index {
+		t.Fatalf("after re-adding %q, want %q", got, index)
+	}
+}
+
+func TestDeactivateRemovesRewordedLine(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.add(ref.ItemID, false)
+	os.WriteFile(h.index, []byte("- [Deploys](deploy-notes.md) — reworded by a session\nkeep\n"), 0o644)
+	res := h.remove(ref.ItemID, true)
+	if !strings.Contains(res.Changes[len(res.Changes)-1].Detail, "reworded") {
+		t.Fatalf("dry run %+v", res.Changes)
+	}
+	h.remove(ref.ItemID, false)
+	if got := h.read("MEMORY.md"); got != "keep\n" {
+		t.Fatalf("index %q", got)
+	}
+	p, _ := h.c.Placement(ref.ItemID, h.ws)
+	if lines, _ := h.c.MemoryLines(p.ID); len(lines) != 1 || lines[0].Active || lines[0].Line != "- [Deploys](deploy-notes.md) — reworded by a session" {
+		t.Fatalf("lines %+v", lines)
+	}
+}
+
+func TestDeactivateRefusesChangedFile(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.add(ref.ItemID, false)
+	h.write("deploy-notes.md", deployNotes+"A session added this.\n")
+	res, err := h.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: h.ws})
+	if err != nil || !strings.Contains(res.Refused, driftRefusal) {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+func TestActivateRefusesForeignSameNameFile(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.write("deploy-notes.md", "written by a session\n")
+	res, err := h.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: h.ws})
+	if err != nil || !strings.Contains(res.Refused, "is not managed") {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := h.read("deploy-notes.md"); got != "written by a session\n" {
+		t.Fatalf("overwritten: %q", got)
+	}
+}
+
+func TestActivateClaimsIdenticalFileAndLine(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.write("deploy-notes.md", deployNotes)
+	h.write("MEMORY.md", "- [Deploys](deploy-notes.md) — a session's words\n")
+	before := tree(t, h.dir)
+	res := h.add(ref.ItemID, false)
+	sameTree(t, "folder", before, tree(t, h.dir))
+	if len(res.Changes) != 2 || res.Changes[0].Op != "claim_memory" || res.Changes[1].Op != "claim_line" {
+		t.Fatalf("changes %+v", res.Changes)
+	}
+	if res.Backups == nil || len(res.Backups) != 0 {
+		t.Fatalf("backups %+v", res.Backups)
+	}
+}
+
+func TestMemoryRefusals(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	if res, _ := h.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID}); !strings.Contains(res.Refused, "no global memory folder") {
+		t.Fatalf("global: %+v", res)
+	}
+	if res, _ := h.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: h.ws, Tools: []string{"Codex"}}); !strings.Contains(res.Refused, "Codex keeps memories") {
+		t.Fatalf("codex: %+v", res)
+	}
+	two, _ := h.c.PutVersion(catalog.NewVersion{Key: "repo:github.com/example-org/example-app:.claude/memory/two.md", Kind: "memory", Name: "two.md", Tools: []string{"Claude"},
+		Files: []catalog.File{{Path: "two.md", Mode: 0o644, Content: []byte("a\n")}, {Path: "extra.md", Mode: 0o644, Content: []byte("b\n")}}, Origin: catalog.Origin{SourceID: h.src, Path: "/fixture/two.md"}})
+	if res, _ := h.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: two.ItemID, WorkspaceID: h.ws}); !strings.Contains(res.Refused, "one file") {
+		t.Fatalf("two files: %+v", res)
+	}
+	index := h.memory("MEMORY.md", "- [x](x.md)\n")
+	if res, _ := h.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: index.ItemID, WorkspaceID: h.ws}); !strings.Contains(res.Refused, "MEMORY.md") {
+		t.Fatalf("index as item: %+v", res)
+	}
+}
+
+func TestDryRunWritesNothing(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.write("MEMORY.md", "hand line\n")
+	before := tree(t, h.dir)
+	res := h.add(ref.ItemID, true)
+	sameTree(t, "folder", before, tree(t, h.dir))
+	if _, err := h.c.Placement(ref.ItemID, h.ws); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("placement saved by a dry run: %v", err)
+	}
+	if res.Digest == "" || len(res.Changes) != 2 {
+		t.Fatalf("dry run %+v", res)
+	}
+}
+
+func TestConcurrentIndexWriteAbortsAndRestores(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.write("MEMORY.md", "hand line\n")
+	h.env.opHook = func(i int, o op) error {
+		if o.Kind == "memory_index" {
+			return os.WriteFile(h.index, []byte("hand line\nwritten by a session\n"), 0o644)
+		}
+		return nil
+	}
+	if _, err := h.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: h.ws}); err == nil {
+		t.Fatal("applied over a concurrent index write")
+	}
+	if _, err := os.Stat(filepath.Join(h.dir, "deploy-notes.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("memory file left behind: %v", err)
+	}
+	if got := h.read("MEMORY.md"); got != "hand line\nwritten by a session\n" {
+		t.Fatalf("index %q", got)
+	}
+	if _, err := h.c.Placement(ref.ItemID, h.ws); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("placement saved: %v", err)
+	}
+}
