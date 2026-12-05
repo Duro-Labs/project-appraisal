@@ -289,3 +289,19 @@ export interface BackupRun {
   Finished: boolean;
   Paths: BackupPath[];
 }
+export interface Suggestions {
+  Folder: string;
+  Facts: string[];
+  Untagged: number /* int */;
+  Picks: SuggestPick[];
+}
+export interface SuggestPick {
+  ItemID: number /* int64 */;
+  Kind: string;
+  Name: string;
+  Description: string;
+  Group: string;
+  Tools: string[];
+  Extra: boolean;
+  Placed: boolean;
+}

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"appraisal/internal/catalog"
+	"appraisal/internal/environment"
 )
 
 func (s *Server) withCatalog(next http.HandlerFunc) http.HandlerFunc {
@@ -75,6 +76,23 @@ func (s *Server) workspaceItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, rows)
+}
+
+func (s *Server) suggestions(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	out, err := s.Env.Suggestions(id, s.TagsFile)
+	if errors.Is(err, environment.ErrSuggestGlobal) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+	writeJSON(w, out)
 }
 
 func (s *Server) catalogItems(w http.ResponseWriter, r *http.Request) {

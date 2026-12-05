@@ -39,6 +39,8 @@ Everything the Environment view does is also a command. Items are named by catal
 
     ./appraisal env suggest /path/to/project [--stack laravel,github] [--scope brief.md] [--apply [--all]]
 
+In the web UI, a project workspace's **Suggest** button shows the same list from the workspace folder and adds the checked items to the project with their tools. It reads the tags file but never calls the model, so untagged items are counted, not tagged; run the command once to tag them.
+
 `blank` reports each item it keeps because its tool has no per-project switch (Codex skills, Cursor). MCP servers, agents and Codex features are not catalog items and are not switched off.
 
 ## Hermes
