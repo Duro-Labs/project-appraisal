@@ -183,7 +183,7 @@ func (sp *settingsPlanner) add(row *catalog.SettingEntry) error {
 			return nil
 		}
 		row.Value, row.Created, row.Active = string(current), "", true
-		sp.pl.ops = append(sp.pl.ops, op{Kind: "claim_setting", Path: row.Config, Detail: where(*row) + " · " + sp.label + " (claimed in place)"})
+		sp.pl.ops = append(sp.pl.ops, op{Kind: "claim_setting", Path: row.Config, Detail: where(*row) + sp.owner(*row) + " (claimed in place)"})
 		return nil
 	}
 	out, created, err := envfs.SetSettingMember(edit.cur, row.Setting, row.Key, []byte(row.Value))
@@ -194,7 +194,7 @@ func (sp *settingsPlanner) add(row *catalog.SettingEntry) error {
 	value, _, _ := memberValue(out, row.Setting, row.Key)
 	edit.cur = out
 	row.Value, row.Created, row.Active = string(value), created, true
-	sp.pl.ops = append(sp.pl.ops, op{Kind: "insert_setting", Path: row.Config, Detail: where(*row) + " = " + string(value) + " · " + sp.label})
+	sp.pl.ops = append(sp.pl.ops, op{Kind: "insert_setting", Path: row.Config, Detail: where(*row) + " = " + string(value) + sp.owner(*row)})
 	return nil
 }
 
@@ -218,7 +218,7 @@ func (sp *settingsPlanner) remove(row *catalog.SettingEntry) {
 	}
 	edit.cur = out
 	row.Active = false
-	sp.pl.ops = append(sp.pl.ops, op{Kind: "remove_setting", Path: row.Config, Detail: where(*row) + " · " + sp.label + " (removed)"})
+	sp.pl.ops = append(sp.pl.ops, op{Kind: "remove_setting", Path: row.Config, Detail: where(*row) + sp.owner(*row) + " (removed)"})
 }
 
 func onlyEntry(dir, name string) bool {
@@ -493,4 +493,11 @@ func (sp *settingsPlanner) sync(mine []catalog.SettingEntry, targets []settingsT
 		}
 	}
 	return rows, nil
+}
+
+func (sp *settingsPlanner) owner(row catalog.SettingEntry) string {
+	if sp.label == row.Key {
+		return ""
+	}
+	return " · " + sp.label
 }

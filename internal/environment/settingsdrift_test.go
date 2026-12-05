@@ -134,7 +134,10 @@ func TestHookEntriesStayByteIdenticalThroughPluginWrites(t *testing.T) {
 	item := h.globalPlugin(fixturePlugin)
 	mustWrite(t, h.settings, strings.Replace(read(t, h.settings), `"`+fixturePlugin+`": true`, `"`+fixturePlugin+`": false`, 1), 0o644)
 	h.ok(h.env.RevertDrift(api.ActionRequest{Action: api.ActionRevertDrift, ItemID: item, WorkspaceID: h.global}))
-	h.ok(h.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: item, WorkspaceID: h.global}))
+	res := h.ok(h.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: item, WorkspaceID: h.global}))
+	if len(res.Changes) == 0 || res.Changes[0].Detail != "enabledPlugins · "+fixturePlugin+" (removed)" {
+		t.Fatalf("changes %+v", res.Changes)
+	}
 	after, _ := envfs.ListHookEntries([]byte(read(t, h.settings)), envfs.HooksNested)
 	if len(after) != len(before) || !bytes.Equal(after[0].Bytes, before[0].Bytes) {
 		t.Fatal("hook entry bytes changed")
