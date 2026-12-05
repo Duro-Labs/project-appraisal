@@ -42,11 +42,14 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 		return out, err
 	}
 	read := readSourceRoot
-	if item.Kind == "hook" {
+	switch item.Kind {
+	case "hook":
 		read = readHookSource
+	case "rule":
+		read = readRuleSource
 	}
 	files, notes, err := read(path, previous)
-	if errors.Is(err, errSkillGone) || errors.Is(err, errHookGone) || errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, errSkillGone) || errors.Is(err, errHookGone) || errors.Is(err, errSectionGone) || errors.Is(err, fs.ErrNotExist) {
 		out.State = "missing"
 		return out, nil
 	}
@@ -229,9 +232,12 @@ func (e *Env) SetSource(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, err
 	}
 	res := newResult(req)
-	if item.Kind != "skill" && item.Kind != "hook" {
+	if item.Kind != "skill" && item.Kind != "hook" && item.Kind != "rule" {
 		res.Refused = "edit locations for " + item.Kind + " items come in a later phase"
 		return res, nil
+	}
+	if item.Kind == "rule" && req.Path != "" {
+		return e.setRuleSource(req, item, res)
 	}
 	path := req.Path
 	if path == "" {
@@ -353,7 +359,7 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 	case src.State == "":
 		return e.refuse(req, item.Name+" has no edit location")
 	case src.State == "missing":
-		if item.Kind == "hook" {
+		if item.Kind == "hook" || item.Kind == "rule" {
 			return e.refuse(req, "edit location "+src.Path+" is missing")
 		}
 		return e.refuse(req, "edit location "+src.Path+" has no SKILL.md")

@@ -3,8 +3,11 @@ package ingest
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
+
+	"appraisal/internal/catalog"
 )
 
 type section struct {
@@ -38,4 +41,34 @@ func sections(body []byte) ([]byte, []section) {
 		}
 	}
 	return preamble, out
+}
+
+type RuleKey struct {
+	Key, Name, Slug string
+	Index           int
+	File            catalog.File
+}
+
+func Sections(body []byte) (preamble []byte, slugs []string, bodies [][]byte) {
+	preamble, parts := sections(body)
+	for _, p := range parts {
+		slugs, bodies = append(slugs, p.Slug), append(bodies, p.Body)
+	}
+	return preamble, slugs, bodies
+}
+
+func RuleKeys(name string, body []byte, mode uint32) []RuleKey {
+	if path.Base(name) == "RULES.md" && !strings.Contains(name, "/") {
+		if _, parts := sections(body); len(parts) > 0 {
+			out := make([]RuleKey, 0, len(parts))
+			for i, p := range parts {
+				n := name + "#" + p.Slug
+				out = append(out, RuleKey{Key: catalog.ItemKey("rule", n, catalog.Scope{Global: true}), Name: n, Slug: p.Slug, Index: i,
+					File: catalog.File{Path: p.Slug + ".md", Mode: mode, Content: p.Body}})
+			}
+			return out
+		}
+	}
+	return []RuleKey{{Key: catalog.ItemKey("rule", name, catalog.Scope{Global: true}), Name: name,
+		File: catalog.File{Path: path.Base(name), Mode: mode, Content: body}}}
 }

@@ -58,3 +58,15 @@ func insertRuleBlock(tx *sql.Tx, b RuleBlock) error {
 		b.PlacementID, tools, b.Target, b.Key, b.Block, b.Created, b.Active)
 	return err
 }
+
+func (c *Catalog) ItemByKey(key string) (ItemInfo, error) {
+	var id int64
+	err := c.db.QueryRow(`SELECT id FROM catalog_items WHERE key=?`, key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ItemInfo{}, ErrNotFound
+	}
+	if err != nil {
+		return ItemInfo{}, err
+	}
+	return c.ItemInfo(id)
+}
