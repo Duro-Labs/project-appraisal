@@ -6,17 +6,32 @@ const has = (q: string, ...fields: string[]) => fields.some(f => f.toLowerCase()
 export const sessionHit = (s: Session, q: string) => Boolean(q) && has(q, s.Title, s.Cwd, s.Scope, s.Provider, s.ID);
 export const groupHit = (g: Group, q: string) => !q || has(q, label(g), g.Scope) || g.Sessions.some(s => sessionHit(s, q));
 
-export function visibleTree(groups: Group[], query: string): Array<{ group: Group; depth: number }> {
+export type GroupSort = 'recent' | 'tokens';
+
+export function visibleTree(groups: Group[], query: string, sort: GroupSort = 'recent'): Array<{ group: Group; depth: number }> {
   const q = query.trim().toLowerCase();
   const byId = new Map(groups.map(g => [g.ID, g]));
   const rows: Array<{ group: Group; depth: number }> = [];
+  const latest = new Map<string, number>();
+  const visiting = new Set<string>();
+  const time = (value: string) => { const n = Date.parse(value); return Number.isNaN(n) ? 0 : n; };
+  const latestInTree = (g: Group): number => {
+    if (latest.has(g.ID)) return latest.get(g.ID)!;
+    if (visiting.has(g.ID)) return 0;
+    visiting.add(g.ID);
+    const at = Math.max(time(g.Start), time(g.End), ...g.Children.map(id => byId.get(id)).filter((child): child is Group => Boolean(child)).map(latestInTree));
+    visiting.delete(g.ID);
+    latest.set(g.ID, at);
+    return at;
+  };
+  const compare = (a: Group, b: Group) => (sort === 'recent' ? latestInTree(b) - latestInTree(a) : 0) || b.TreeTotal - a.TreeTotal || a.ID.localeCompare(b.ID);
   const visible = (g: Group): boolean => groupHit(g, q) || g.Children.some(id => { const child = byId.get(id); return child ? visible(child) : false; });
   const walk = (g: Group, depth: number) => {
     if (!visible(g)) return;
     rows.push({ group: g, depth });
-    g.Children.map(id => byId.get(id)).filter((child): child is Group => Boolean(child)).sort((a, b) => b.TreeTotal - a.TreeTotal).forEach(child => walk(child, depth + 1));
+    g.Children.map(id => byId.get(id)).filter((child): child is Group => Boolean(child)).sort(compare).forEach(child => walk(child, depth + 1));
   };
-  groups.filter(g => !g.ParentID).forEach(g => walk(g, 0));
+  groups.filter(g => !g.ParentID).sort(compare).forEach(g => walk(g, 0));
   return rows;
 }
 

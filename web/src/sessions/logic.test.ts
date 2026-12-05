@@ -19,6 +19,15 @@ test('tree keeps matching descendants and orders children by tokens', () => {
   expect(visibleTree([parent, a, b], 'example-app').map(r => r.group.ID)).toEqual(['p', 'b']);
 });
 
+test('recent order uses the latest nested session for roots and children', () => {
+  const parent = g('parent', { End: '2026-01-01T00:00:00Z', Children: ['older', 'newer'] });
+  const older = g('older', { ParentID: 'parent', End: '2026-02-01T00:00:00Z', TreeTotal: 20 });
+  const newer = g('newer', { ParentID: 'parent', End: '2026-04-01T00:00:00Z', TreeTotal: 1 });
+  const middle = g('middle', { End: '2026-03-01T00:00:00Z', TreeTotal: 100 });
+  expect(visibleTree([middle, parent, older, newer], '', 'recent').map(row => row.group.ID)).toEqual(['parent', 'newer', 'older', 'middle']);
+  expect(visibleTree([middle, parent, older, newer], '', 'tokens').map(row => row.group.ID)).toEqual(['middle', 'parent', 'older', 'newer']);
+});
+
 test('summary counts roots without double counting nested groups', () => {
   expect(summary([g('a'), g('b')], '', 2)).toBe('2 groups · 2 tokens · 2 stale decisions');
   expect(summary([g('a'), g('b')], '/work/a', 0)).toBe('1 of 2 groups match · 1 tokens');
