@@ -57,7 +57,7 @@ func newPluginHome(t *testing.T, installed ...string) *pluginHome {
 func (h *pluginHome) pluginItem(id string) int64 {
 	h.t.Helper()
 	ref, err := h.c.PutVersion(catalog.NewVersion{Key: "plugin:" + id, Kind: "plugin", Name: id, Tools: []string{"Claude"},
-		Files: []catalog.File{{Path: ".claude-plugin/plugin.json", Mode: 0o644, Content: []byte(`{"name":"` + id + `"}`)}},
+		Files:  []catalog.File{{Path: ".claude-plugin/plugin.json", Mode: 0o644, Content: []byte(`{"name":"` + id + `"}`)}},
 		Origin: catalog.Origin{SourceID: h.src, Path: "/fixture/" + id}})
 	if err != nil {
 		h.t.Fatal(err)

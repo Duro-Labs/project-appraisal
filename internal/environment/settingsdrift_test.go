@@ -29,10 +29,12 @@ func TestPluginDriftStatuses(t *testing.T) {
 		edit   func(string) string
 		status string
 	}{
-		"missing":     {func(s string) string { return settingsWithHooksAndPlugin }, "missing"},
-		"changed":     {func(s string) string { return strings.Replace(s, `"`+fixturePlugin+`": true`, `"`+fixturePlugin+`": false`, 1) }, "changed"},
-		"respaced":    {func(s string) string { return compact }, ""},
-		"unreadable":  {func(s string) string { return s + "}" }, "unreadable"},
+		"missing": {func(s string) string { return settingsWithHooksAndPlugin }, "missing"},
+		"changed": {func(s string) string {
+			return strings.Replace(s, `"`+fixturePlugin+`": true`, `"`+fixturePlugin+`": false`, 1)
+		}, "changed"},
+		"respaced":   {func(s string) string { return compact }, ""},
+		"unreadable": {func(s string) string { return s + "}" }, "unreadable"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

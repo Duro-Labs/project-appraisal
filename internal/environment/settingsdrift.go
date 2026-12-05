@@ -142,7 +142,6 @@ func (e *Env) settingsOwnerFor(req api.ActionRequest) (*settingsOwner, error) {
 		}}, nil
 }
 
-
 // adoptSettingsDrift lets the file decide: a missing or changed member is no longer owned; a reformatted one is recorded as it is.
 func (e *Env) adoptSettingsDrift(req api.ActionRequest) (api.ActionResult, error) {
 	owner, err := e.settingsOwnerFor(req)
