@@ -392,7 +392,7 @@ func defaultsOn(claudeHome, id string) bool {
 func (e *Env) projectPlugin(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool) (*plan, error) {
 	pl := &plan{action: action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}}
 	sp := newSettingsPlanner(e, pl, item.Name, catalog.SettingOwnerRef{PlacementID: p.ID})
-	var rows, mine []catalog.SettingEntry
+	var mine []catalog.SettingEntry
 	var excludes []catalog.Exclude
 	if p.ID != 0 {
 		var err error
@@ -417,9 +417,6 @@ func (e *Env) projectPlugin(action string, item catalog.ItemInfo, ws catalog.Wor
 		if !installedPlugin(e.Homes.Claude, item.Name) {
 			sp.refuse("%s is not installed: install it in Claude first", item.Name)
 		}
-		if x, err := e.Catalog.Exclusion(item.ID, ws.ID); err == nil && x.State == "active" {
-			sp.refuse("%s is excluded from %s: undo the exclusion first", item.Name, ws.Name)
-		}
 		if sp.refused() {
 			return pl, nil
 		}
@@ -434,38 +431,11 @@ func (e *Env) projectPlugin(action string, item catalog.ItemInfo, ws catalog.Wor
 	} else if defaultsOn(e.Homes.Claude, item.Name) && slices.ContainsFunc(mine, func(r catalog.SettingEntry) bool { return r.Active }) {
 		sp.refuse("%s defaults to on: removing its key would leave it on; exclude it per project instead", item.Name)
 	}
-	for i := range mine {
-		row := mine[i]
-		if !row.Active {
-			continue
-		}
-		keep := activate && slices.ContainsFunc(targets, func(t settingsTarget) bool { return t.path == row.Config })
-		if keep {
-			edit := sp.open(row.Config, row.Tool)
-			if edit == nil {
-				break
-			}
-			current, found, err := memberValue(edit.cur, row.Setting, row.Key)
-			if err != nil || !found || compactValue(current) != compactValue([]byte(row.Value)) {
-				sp.refuse("%s %s %s", row.Config, where(row), driftRefusal)
-				break
-			}
-			rows = append(rows, row)
-			continue
-		}
-		sp.remove(&row)
-	}
-	for _, t := range targets {
-		if slices.ContainsFunc(rows, func(r catalog.SettingEntry) bool { return r.Config == t.path }) {
-			continue
-		}
-		row := catalog.SettingEntry{Tool: "Claude", Config: t.path, Setting: "enabledPlugins", Key: item.Name, Value: "true"}
-		if err := sp.add(&row); err != nil {
-			return nil, err
-		}
-		if row.Active {
-			rows = append(rows, row)
-		}
+	rows, err := sp.sync(mine, targets, activate, func(t settingsTarget) catalog.SettingEntry {
+		return catalog.SettingEntry{Tool: "Claude", Config: t.path, Setting: "enabledPlugins", Key: item.Name, Value: "true"}
+	})
+	if err != nil {
+		return nil, err
 	}
 	if sp.refused() {
 		return pl, nil
@@ -485,4 +455,42 @@ func (e *Env) projectPlugin(action string, item catalog.ItemInfo, ws catalog.Wor
 		return err
 	}
 	return pl, nil
+}
+
+// sync keeps the owner's verified rows for targets, removes the rest and adds a row per uncovered target.
+func (sp *settingsPlanner) sync(mine []catalog.SettingEntry, targets []settingsTarget, activate bool, want func(settingsTarget) catalog.SettingEntry) ([]catalog.SettingEntry, error) {
+	var rows []catalog.SettingEntry
+	for i := range mine {
+		row := mine[i]
+		if !row.Active {
+			continue
+		}
+		if activate && slices.ContainsFunc(targets, func(t settingsTarget) bool { return t.path == row.Config }) {
+			edit := sp.open(row.Config, row.Tool)
+			if edit == nil {
+				return rows, nil
+			}
+			current, found, err := memberValue(edit.cur, row.Setting, row.Key)
+			if err != nil || !found || compactValue(current) != compactValue([]byte(row.Value)) {
+				sp.refuse("%s %s %s", row.Config, where(row), driftRefusal)
+				return rows, nil
+			}
+			rows = append(rows, row)
+			continue
+		}
+		sp.remove(&row)
+	}
+	for _, t := range targets {
+		if slices.ContainsFunc(rows, func(r catalog.SettingEntry) bool { return r.Config == t.path }) {
+			continue
+		}
+		row := want(t)
+		if err := sp.add(&row); err != nil {
+			return nil, err
+		}
+		if row.Active {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
 }

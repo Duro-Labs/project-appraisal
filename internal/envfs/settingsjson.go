@@ -99,7 +99,7 @@ func sameJSON(a, b []byte) bool {
 func settingValue(setting, key string, value []byte) ([]byte, error) {
 	if SettingIsList(setting) {
 		quoted, _ := json.Marshal(key)
-		if value != nil && !sameJSON(value, quoted) {
+		if len(value) != 0 && !sameJSON(value, quoted) {
 			return nil, jsonRefuse("a " + setting + " value must be its pattern")
 		}
 		return quoted, nil
