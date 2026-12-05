@@ -1,6 +1,7 @@
 package environment
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -257,5 +258,50 @@ func TestProjectCodexAndCursorShareOneBlock(t *testing.T) {
 	rows, err := f.c.RuleBlocks(p.ID)
 	if err != nil || len(rows) != 1 || !slices.Equal(rows[0].Tools, []string{"Codex", "Cursor"}) {
 		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+}
+
+func TestProjectRuleApplyFailureRestoresBothTargets(t *testing.T) {
+	f := newFixture(t)
+	repo, _ := repoWithWorktree(t)
+	ws := f.project(repo)
+	path := f.ruleFile(".agents/RULES.md", fixtureRules)
+	ref := f.ingestRules("RULES.md", path, "Claude", "Codex")["rule:RULES.md#house-rules"]
+	f.env.opHook = func(_ int, operation op) error {
+		if operation.Kind == "config" && strings.HasSuffix(operation.Path, "CLAUDE.md") {
+			return errors.New("fixture disk failure")
+		}
+		return nil
+	}
+	if _, err := f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: ws, Tools: []string{"Claude", "Codex"}}); err == nil {
+		t.Fatal("expected apply failure")
+	}
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(repo, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s remains: %v", name, err)
+		}
+	}
+	if _, err := f.c.Placement(ref.ItemID, ws); err == nil {
+		t.Fatal("placement saved after failed apply")
+	}
+}
+
+func TestMdcRuleProjectsAsFile(t *testing.T) {
+	f := newFixture(t)
+	repo, _ := repoWithWorktree(t)
+	ws := f.project(repo)
+	path := f.ruleFile(".agents/typing.mdc", "---\ndescription: Fixture typing\n---\nUse strict mode.\n")
+	ref := f.ingestRules("typing.mdc", path, "Cursor")["rule:typing.mdc"]
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: ws, Tools: []string{"Cursor"}}))
+	target := filepath.Join(repo, ".cursor", "rules", "typing.mdc")
+	if body, err := os.ReadFile(target); err != nil || string(body) != "---\ndescription: Fixture typing\n---\nUse strict mode.\n" {
+		t.Fatalf("target=%q err=%v", body, err)
+	}
+	if status := git(t, repo, "status", "--porcelain"); status != "" {
+		t.Fatalf("target not ignored: %s", status)
+	}
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: ws}))
+	if _, err := os.Stat(filepath.Join(repo, ".cursor")); !os.IsNotExist(err) {
+		t.Fatalf("created cursor folder remains: %v", err)
 	}
 }
