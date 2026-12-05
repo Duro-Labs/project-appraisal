@@ -220,6 +220,15 @@ func (e *Env) RevertDrift(req api.ActionRequest) (api.ActionResult, error) {
 	if item.Kind == "memory" {
 		return e.revertMemoryDrift(req, item, ws, p)
 	}
+	if item.Kind == "rule" {
+		blocks, err := e.Catalog.RuleBlocks(p.ID)
+		if err != nil {
+			return api.ActionResult{}, err
+		}
+		if len(blocks) > 0 {
+			return e.revertRuleDrift(req, item, p, blocks)
+		}
+	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {
 		return api.ActionResult{}, err
@@ -349,6 +358,15 @@ func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 	}
 	if item.Kind == "memory" {
 		return e.adoptMemoryDrift(req, item, ws, p)
+	}
+	if item.Kind == "rule" {
+		blocks, err := e.Catalog.RuleBlocks(p.ID)
+		if err != nil {
+			return api.ActionResult{}, err
+		}
+		if len(blocks) > 0 {
+			return e.adoptRuleDrift(req, item, ws, p, blocks)
+		}
 	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {

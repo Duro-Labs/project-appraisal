@@ -44,6 +44,7 @@ var catalogOnly = map[string]bool{
 	"remove_entry": true, "replace_entry": true, "adopt_entry": true, "set_source": true,
 	"claim_setting": true, "insert_setting": true, "remove_setting": true, "replace_setting": true, "adopt_setting": true,
 	"claim_memory": true, "claim_line": true, "adopt_memory": true, "adopt_line": true,
+	"adopt_block": true,
 }
 
 const planChanged = "the plan changed since the dry run: review it again"
