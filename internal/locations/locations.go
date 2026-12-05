@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-var Tools = []string{"Claude", "Codex", "Cursor"}
+var Tools = []string{"Claude", "Codex", "Cursor", "Hermes"}
 
 const maxCandidates = 12
 

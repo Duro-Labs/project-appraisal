@@ -71,7 +71,7 @@ func TestParseRejectsBadEntries(t *testing.T) {
 		`{"Locations":[{"ID":"a","Kind":"skill","Scope":"global","Dir":"{ws}/x","Tools":["Claude"]}]}`,
 		`{"Locations":[{"ID":"a","Kind":"skill","Scope":"project","Dir":"{claude}/x","Tools":["Claude"]}]}`,
 		`{"Locations":[{"ID":"a","Kind":"skill","Scope":"global","Dir":"{claude}/../x","Tools":["Claude"]}]}`,
-		`{"Locations":[{"ID":"a","Kind":"skill","Scope":"global","Dir":"{claude}/x","Tools":["Hermes"]}]}`,
+		`{"Locations":[{"ID":"a","Kind":"skill","Scope":"global","Dir":"{claude}/x","Tools":["Gemini"]}]}`,
 		`{"Locations":[{"ID":"a","Kind":"skill","Scope":"global","Dir":"{claude}/x","Tools":["Claude"]},{"ID":"a","Kind":"skill","Scope":"global","Dir":"{codex}/x","Tools":["Codex"]}]}`,
 	} {
 		if _, err := Parse([]byte(body)); err == nil {

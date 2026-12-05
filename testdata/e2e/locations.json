@@ -4,8 +4,10 @@
     {"ID": "codex", "Kind": "skill", "Scope": "global", "Dir": "{codex}/skills", "Tools": ["Codex", "Cursor"], "Confirmed": true, "Note": "e2e fixture"},
     {"ID": "agents", "Kind": "skill", "Scope": "global", "Dir": "{agents}/skills", "Tools": ["Codex"], "Confirmed": true, "Note": "e2e fixture"},
     {"ID": "cursor", "Kind": "skill", "Scope": "global", "Dir": "{cursor}/skills", "Tools": ["Cursor"], "Confirmed": true, "Note": "e2e fixture"},
+    {"ID": "hermes", "Kind": "skill", "Scope": "global", "Dir": "{agents}/hermes-skills", "Tools": ["Hermes"], "Confirmed": true, "Note": "e2e fixture"},
     {"ID": "p-claude", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.claude/skills", "Tools": ["Claude", "Cursor"], "Confirmed": true, "Note": "e2e fixture"},
     {"ID": "p-agents", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.agents/skills", "Tools": ["Codex"], "Confirmed": true, "Note": "e2e fixture"},
-    {"ID": "p-cursor", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.cursor/skills", "Tools": ["Cursor"], "Confirmed": true, "Note": "e2e fixture"}
+    {"ID": "p-cursor", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.cursor/skills", "Tools": ["Cursor"], "Confirmed": true, "Note": "e2e fixture"},
+    {"ID": "p-hermes", "Kind": "skill", "Scope": "project", "Dir": "{ws}/.hermes/skills", "Tools": ["Hermes"], "Confirmed": true, "Note": "e2e fixture"}
   ]
 }

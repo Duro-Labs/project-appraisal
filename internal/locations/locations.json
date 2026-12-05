@@ -46,6 +46,17 @@
       "Confirmed": true
     },
     {
+      "Kind": "skill",
+      "Scope": "global",
+      "Confirmed": true,
+      "ID": "hermes",
+      "Dir": "{agents}/hermes-skills",
+      "Tools": [
+        "Hermes"
+      ],
+      "Note": "probed by hand with Hermes 0.23.2: `hermes skills list` (external_dirs) and `hermes skills trust` (project)"
+    },
+    {
       "ID": "p-claude",
       "Kind": "skill",
       "Scope": "project",
@@ -87,6 +98,17 @@
         "Cursor"
       ],
       "Confirmed": true
+    },
+    {
+      "Kind": "skill",
+      "Scope": "project",
+      "Confirmed": true,
+      "ID": "p-hermes",
+      "Dir": "{ws}/.hermes/skills",
+      "Tools": [
+        "Hermes"
+      ],
+      "Note": "probed by hand with Hermes 0.23.2: `hermes skills list` (external_dirs) and `hermes skills trust` (project)"
     }
   ]
 }

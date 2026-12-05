@@ -46,7 +46,7 @@ func TestImportSchema2KeepsIdentityAndMissingContent(t *testing.T) {
 	if err := c.DB().QueryRow(`SELECT absent FROM catalog_blobs WHERE sha=?`, strings.Repeat("b", 64)).Scan(&absent); err != nil || absent != 1 {
 		t.Fatalf("top-level absent=%d err=%v", absent, err)
 	}
-	for path, prefix := range map[string]string{"~/.hermes/skills/x/SKILL.md": reasonNotCovered, "CLAUDE.md": errNoWorkspace.Error(), "~/.codex/rules/bad.rules": "rejected: "} {
+	for path, prefix := range map[string]string{"CLAUDE.md": errNoWorkspace.Error(), "~/.codex/rules/bad.rules": "rejected: "} {
 		var reason string
 		if err := c.DB().QueryRow(`SELECT reason FROM catalog_findings WHERE path=?`, path).Scan(&reason); err != nil || !strings.HasPrefix(reason, prefix) {
 			t.Errorf("%s: reason=%q err=%v", path, reason, err)

@@ -20,9 +20,11 @@ var testTable = locations.Table{Locations: []locations.Location{
 	{ID: "codex", Kind: "skill", Scope: "global", Dir: "{codex}/skills", Tools: []string{"Codex", "Cursor"}, Confirmed: true},
 	{ID: "agents", Kind: "skill", Scope: "global", Dir: "{agents}/skills", Tools: []string{"Codex"}, Confirmed: true},
 	{ID: "cursor", Kind: "skill", Scope: "global", Dir: "{cursor}/skills", Tools: []string{"Cursor"}, Confirmed: true},
+	{ID: "hermes", Kind: "skill", Scope: "global", Dir: "{agents}/hermes-skills", Tools: []string{"Hermes"}, Confirmed: true},
 	{ID: "p-claude", Kind: "skill", Scope: "project", Dir: "{ws}/.claude/skills", Tools: []string{"Claude", "Cursor"}, Confirmed: true},
 	{ID: "p-agents", Kind: "skill", Scope: "project", Dir: "{ws}/.agents/skills", Tools: []string{"Codex"}, Confirmed: true},
 	{ID: "p-cursor", Kind: "skill", Scope: "project", Dir: "{ws}/.cursor/skills", Tools: []string{"Cursor"}, Confirmed: true},
+	{ID: "p-hermes", Kind: "skill", Scope: "project", Dir: "{ws}/.hermes/skills", Tools: []string{"Hermes"}, Confirmed: true},
 	{ID: "p-cursor-rule", Kind: "rule", Scope: "project", Dir: "{ws}/.cursor/rules", Tools: []string{"Cursor"}, Confirmed: true},
 }}
 

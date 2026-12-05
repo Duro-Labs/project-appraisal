@@ -18,7 +18,9 @@ func TestClassify(t *testing.T) {
 		tools  []string
 		reason string
 	}{
-		{"shared skill", candidate{Kind: "skill", Tool: "Shared"}, covered, ""},
+		{"shared skill", candidate{Kind: "skill", Tool: "Shared"}, []string{"Claude", "Codex", "Cursor", "Hermes"}, ""},
+		{"hermes skill", candidate{Kind: "skill", Tool: "Hermes"}, []string{"Claude", "Codex", "Cursor", "Hermes"}, ""},
+		{"hermes soul", candidate{Kind: "rule", Tool: "Hermes", Name: "SOUL.md", Body: []byte("x")}, nil, reasonNotCovered},
 		{"project skills folder", candidate{Kind: "skill", Tool: "Project"}, nil, reasonNotCovered},
 		{"plugin skill", candidate{Kind: "skill", Tool: "Claude", Plugin: "p@m"}, nil, pluginReason("p@m")},
 		{"settings", candidate{Kind: "hook", Tool: "Claude", Name: "settings.json"}, nil, reasonHookConfig},

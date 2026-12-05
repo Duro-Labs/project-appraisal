@@ -9,7 +9,10 @@ import (
 	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
-var covered = []string{"Claude", "Codex", "Cursor"}
+var (
+	covered    = []string{"Claude", "Codex", "Cursor"}
+	skillTools = []string{"Claude", "Codex", "Cursor", "Hermes"}
+)
 
 const (
 	reasonHookConfig  = "hook config file: its entries are recorded as hook bindings"
@@ -45,8 +48,8 @@ func classify(c candidate) ([]string, string) {
 	switch c.Kind {
 	case "skill":
 		for _, tool := range append([]string{c.Tool}, c.Also...) {
-			if tool == "Shared" || slices.Contains(covered, tool) {
-				tools = slices.Clone(covered)
+			if tool == "Shared" || slices.Contains(skillTools, tool) {
+				tools = slices.Clone(skillTools)
 			}
 		}
 	case "memory":

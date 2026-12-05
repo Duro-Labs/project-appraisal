@@ -190,7 +190,7 @@ func TestProjectionRefusals(t *testing.T) {
 		},
 		"tool": func(f *fixture) (api.ActionRequest, string) {
 			ref := f.skill("release-notes", releaseNotesFiles()...)
-			return api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Hermes"}}, "Hermes"
+			return api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID, Tools: []string{"Gemini"}}, "Gemini"
 		},
 		"absent": func(f *fixture) (api.ActionRequest, string) {
 			ref := f.skill("big", catalog.File{Path: "SKILL.md", Absent: true, SHA: strings.Repeat("a", 64), Size: 3})

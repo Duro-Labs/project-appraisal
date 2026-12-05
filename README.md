@@ -37,6 +37,10 @@ Everything the Environment view does is also a command. Items are named by catal
 
 `blank` reports each item it keeps because its tool has no per-project switch (Codex skills, Cursor). MCP servers, agents and Codex features are not catalog items and are not switched off.
 
+## Hermes
+
+Hermes is a fourth skill tool. A Global Hermes skill is copied into `~/.agents/hermes-skills`, the folder Hermes reads through `skills.external_dirs`; a project one into `<ws>/.hermes/skills`, which Hermes loads only in repos trusted with `hermes skills trust`. The `hermes-skills` set repo is dissolved like the others (`appraisal env dissolve-sets`): every branch's skills, linked ones included, are kept as catalog versions before its `.git` is removed. Hermes switches skills off per profile, not per folder, so a Hermes skill cannot be excluded from one project. Hermes hooks, memories and `SOUL.md` are not placed by the catalog.
+
 ## Edit locations
 
 An item can have an edit location: a folder you edit directly for a skill, or the script file for a hook. Set it from the item panel (`Edit location`, then `Set edit location`) or with `appraisal env action '{"Action":"set_source","ItemID":12,"Path":"/path/to/folder"}'`. The catalog row shows `newer in source` when that location differs from the catalog version, and a placement shows `Update from source` when it is behind.
