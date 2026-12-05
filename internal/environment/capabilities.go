@@ -23,6 +23,8 @@ const (
 	reasonProjectHooks = "project hook placements come in a later phase"
 	reasonCursorHooks  = "Cursor hook entries are not supported yet"
 	reasonMemoryClaude = "memories exist for Claude only"
+	reasonHermes       = "Hermes turns skills off per profile, not per folder"
+	reasonHermesKinds  = "only skills are placed for Hermes"
 )
 
 func capability(tool, kind, scope, op string) api.Capability {
@@ -37,6 +39,8 @@ func capability(tool, kind, scope, op string) api.Capability {
 			return unsupported(reasonNoGlobalMem)
 		case kind == "plugin" && tool != "Claude":
 			return unsupported(reasonPlugins)
+		case tool == "Hermes":
+			return unsupported(reasonHermes)
 		case tool == "Cursor":
 			return unsupported(reasonNoSwitch)
 		case tool == "Codex" && kind == "skill":
@@ -52,6 +56,9 @@ func capability(tool, kind, scope, op string) api.Capability {
 		case kind == "rule":
 			return supported("claudeMdExcludes")
 		}
+	}
+	if tool == "Hermes" && kind != "skill" {
+		return unsupported(reasonHermesKinds)
 	}
 	switch kind {
 	case "skill":

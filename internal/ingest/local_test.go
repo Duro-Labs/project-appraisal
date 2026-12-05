@@ -100,7 +100,7 @@ func TestScanRecordsItemsAndReasons(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"skill:release-notes":                       `["Claude","Codex","Cursor"]`,
+		"skill:release-notes":                       `["Claude","Codex","Cursor","Hermes"]`,
 		"hook:guard.sh":                             `["Claude"]`,
 		"rule:AGENTS.md":                            `["Codex"]`,
 		"rule:RULES.md#output-style":                `["Claude","Codex"]`,

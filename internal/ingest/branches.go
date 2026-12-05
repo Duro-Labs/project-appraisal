@@ -20,6 +20,7 @@ func DefaultSetRepos(home, codexHome string) []SetRepo {
 		{Name: "claude-hooks", Dir: filepath.Join(home, ".agents", "claude-hooks"), Tool: "Claude", Layout: "hooks"},
 		{Name: "codex-hooks", Dir: filepath.Join(home, ".agents", "codex-hooks"), Tool: "Codex", Layout: "hooks"},
 		{Name: "codex-rules", Dir: filepath.Join(home, ".agents", "codex-rules"), Tool: "Codex", Layout: "rules"},
+		{Name: "hermes-skills", Dir: filepath.Join(home, ".agents", "hermes-skills"), Tool: "Hermes", Layout: "skills"},
 	}
 }
 
@@ -208,7 +209,7 @@ func (r *branchRun) skills() error {
 					}
 				}
 				notes = append(notes, "read from the link target on disk: "+target)
-				ref, err := r.put("skill", name, []string{"Claude", "Codex", "Cursor"}, files, notes, describe(body), r.label(name))
+				ref, err := r.put("skill", name, slices.Clone(skillTools), files, notes, describe(body), r.label(name))
 				if err != nil {
 					return err
 				}
@@ -250,7 +251,7 @@ func (r *branchRun) skills() error {
 			continue
 		}
 		name := path.Base(folder)
-		ref, err := r.put("skill", name, []string{"Claude", "Codex", "Cursor"}, files, notes, describe(body), r.label(folder+"/SKILL.md"))
+		ref, err := r.put("skill", name, slices.Clone(skillTools), files, notes, describe(body), r.label(folder+"/SKILL.md"))
 		if err != nil {
 			return err
 		}

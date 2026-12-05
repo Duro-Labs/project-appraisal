@@ -26,6 +26,8 @@ type envEnv struct {
 	Homes               locations.Homes
 	Out                 io.Writer
 	Exec                func(dir string, argv []string) ([]byte, error)
+	Ask                 func(prompt string) (string, error)
+	TagsFile            string
 }
 
 func homesFor(home string) locations.Homes {
@@ -62,7 +64,8 @@ func envMain(args []string, home, dataHome string) error {
 	if err != nil {
 		return err
 	}
-	return runEnv(args, envEnv{Home: home, DataDir: filepath.Join(dataHome, "project-appraisal"), Host: host, Homes: homesFor(home), Out: os.Stdout})
+	tags := filepath.Join(envOr("XDG_CONFIG_HOME", filepath.Join(home, ".config")), "project-appraisal", "tags.tsv")
+	return runEnv(args, envEnv{Home: home, DataDir: filepath.Join(dataHome, "project-appraisal"), Host: host, Homes: homesFor(home), Out: os.Stdout, Ask: askHaiku, TagsFile: tags})
 }
 
 func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
@@ -82,7 +85,7 @@ func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
 
 func runEnv(args []string, env envEnv) error {
 	if len(args) == 0 {
-		return fmt.Errorf("env needs a command: workspaces, status, profile, imports, activate, deactivate, blank, action, take-over, exclude, unexclude, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills, update-sources or update-rules")
+		return fmt.Errorf("env needs a command: workspaces, status, suggest, profile, imports, activate, deactivate, blank, action, take-over, exclude, unexclude, backups, restore, dissolve-sets, probe-locations, probe-finish, loaded-skills, update-sources or update-rules")
 	}
 	if env.Out == nil {
 		env.Out = io.Discard
@@ -96,6 +99,11 @@ func runEnv(args []string, env envEnv) error {
 	kind := fs.String("kind", "skill", "take-over: skill, hook, plugin, memory or rule")
 	tools := fs.String("tools", "", "activate, exclude: comma-separated tools (default: the item's tools, or for exclude the Global placement's)")
 	undo := fs.Bool("undo", false, "blank: lift the exclusions instead")
+	stack := fs.String("stack", "", "suggest: extra comma-separated facts, such as laravel,github")
+	scopeFile := fs.String("scope", "", "suggest: a written brief to read more facts from (asks a model)")
+	all := fs.Bool("all", false, "suggest --apply: also place the extra items")
+	noModel := fs.Bool("no-model", false, "suggest: do not ask a model to tag untagged items")
+	tagsFile := fs.String("tags", env.TagsFile, "suggest: tags file (kind<TAB>id<TAB>tags<TAB>source)")
 	expect := fs.String("expect", "", "with --apply: refuse unless the plan matches this dry-run digest")
 	cursorAnswer := fs.String("cursor-answer", "", "file holding Cursor's answer")
 	outFile := fs.String("out", "", "probe-finish: file to write the table to")
@@ -103,7 +111,7 @@ func runEnv(args []string, env envEnv) error {
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"workspaces": 0, "status": 1, "imports": 1, "activate": 2, "deactivate": 2, "blank": 1, "action": 1, "take-over": 1, "exclude": 2, "unexclude": 2, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0, "update-rules": 0}
+	want := map[string]int{"workspaces": 0, "status": 1, "suggest": 1, "imports": 1, "activate": 2, "deactivate": 2, "blank": 1, "action": 1, "take-over": 1, "exclude": 2, "unexclude": 2, "backups": 0, "restore": 1, "dissolve-sets": 0, "probe-locations": 0, "probe-finish": 1, "loaded-skills": 0, "update-sources": 0, "update-rules": 0}
 	n, ok := want[sub]
 	if sub == "profile" {
 		ok, n = len(pos) > 0, len(pos)
@@ -184,6 +192,12 @@ func runEnv(args []string, env envEnv) error {
 			}
 		}
 		return doAction(e, req, w)
+	case "suggest":
+		ask := env.Ask
+		if *noModel {
+			ask = nil
+		}
+		return suggestFor(e, suggestOptions{folder: pos[0], stack: *stack, scope: *scopeFile, tags: *tagsFile, all: *all, apply: *apply, ask: ask}, w)
 	case "profile":
 		return runProfile(e, *data, pos, dry, w)
 	case "blank":

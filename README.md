@@ -35,7 +35,15 @@ Everything the Environment view does is also a command. Items are named by catal
     ./appraisal env blank /path/to/project                # exclude every active Global item that has a per-project switch
     ./appraisal env blank /path/to/project --undo         # lift those exclusions
 
+`suggest` reads a folder's manifests (composer.json, package.json, go.mod, Cargo.toml, pyproject.toml, Gemfile, Docker files, WordPress headers, the git remote) into facts such as `laravel react go github`, and lists the Global skills and rules whose tags fit: `core` (any project), `stack:<x>` (only with x), `needs:git|github|docker`, `extra` (listed, placed only with `--all`), `personal` and `skip` (never). Tags live in `$XDG_CONFIG_HOME/project-appraisal/tags.tsv`, one line per item: `kind<TAB>id<TAB>tags<TAB>source`, where id is the skill name, `rules/<section>` or `runtime/<tool>`. Items without a line are tagged once by Claude Haiku (source `auto`; `--no-model` skips it); `--scope brief.md` also asks it which technologies a written brief implies. `--apply` places the suggestions in the folder's workspace.
+
+    ./appraisal env suggest /path/to/project [--stack laravel,github] [--scope brief.md] [--apply [--all]]
+
 `blank` reports each item it keeps because its tool has no per-project switch (Codex skills, Cursor). MCP servers, agents and Codex features are not catalog items and are not switched off.
+
+## Hermes
+
+Hermes is a fourth skill tool. A Global Hermes skill is copied into `~/.agents/hermes-skills`, the folder Hermes reads through `skills.external_dirs`; a project one into `<ws>/.hermes/skills`, which Hermes loads only in repos trusted with `hermes skills trust`. The `hermes-skills` set repo is dissolved like the others (`appraisal env dissolve-sets`): every branch's skills, linked ones included, are kept as catalog versions before its `.git` is removed. Hermes switches skills off per profile, not per folder, so a Hermes skill cannot be excluded from one project. Hermes hooks, memories and `SOUL.md` are not placed by the catalog.
 
 ## Profiles and sharing
 
