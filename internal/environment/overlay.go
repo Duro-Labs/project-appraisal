@@ -62,6 +62,16 @@ func (e *Env) WorkspaceItems(workspaceID int64) ([]api.WorkspaceItem, error) {
 				}
 				continue
 			}
+			if row.Kind == "rule" {
+				targets, err := e.ruleTargets(p.ID)
+				if err != nil {
+					return nil, err
+				}
+				if len(targets) > 0 {
+					row.Paths = targets
+					continue
+				}
+			}
 			if row.Kind == "hook" {
 				entries, err := e.Catalog.ConfigEntries(p.ID)
 				if err != nil {
@@ -186,7 +196,13 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 			return detail, err
 		}
 		locations, roots := []string{}, []string{}
-		if info.Kind == "plugin" {
+		ruleRoots, err := e.ruleTargets(p.ID)
+		if err != nil {
+			return detail, err
+		}
+		if info.Kind == "rule" && len(ruleRoots) > 0 {
+			locations, roots = slices.Clone(p.Tools), ruleRoots
+		} else if info.Kind == "plugin" {
 			locations = slices.Clone(p.Tools)
 			if roots, err = e.settingPaths(p.ID, 0); err != nil {
 				return detail, err

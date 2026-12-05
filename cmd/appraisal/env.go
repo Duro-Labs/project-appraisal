@@ -93,7 +93,7 @@ func runEnv(args []string, env envEnv) error {
 	data := fs.String("data", env.DataDir, "data directory")
 	table := fs.String("locations", "", "location table file")
 	apply := fs.Bool("apply", false, "apply the change (default is a dry run)")
-	kind := fs.String("kind", "skill", "take-over: skill, hook, plugin or memory")
+	kind := fs.String("kind", "skill", "take-over: skill, hook, plugin, memory or rule")
 	tools := fs.String("tools", "", "exclude: comma-separated tools (default: the Global placement's tools)")
 	expect := fs.String("expect", "", "with --apply: refuse unless the plan matches this dry-run digest")
 	cursorAnswer := fs.String("cursor-answer", "", "file holding Cursor's answer")

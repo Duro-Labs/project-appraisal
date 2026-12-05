@@ -233,3 +233,18 @@ func (e *Env) ruleExcludes(pl *plan, p catalog.Placement, rows []catalog.RuleBlo
 	pr := &projector{e: e, pl: pl, placement: p}
 	return pr.excludes(roots, current)
 }
+
+func (e *Env) ruleTargets(placementID int64) ([]string, error) {
+	rows, err := e.Catalog.RuleBlocks(placementID)
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{}
+	for _, row := range rows {
+		if row.Active && !slices.Contains(paths, row.Target) {
+			paths = append(paths, row.Target)
+		}
+	}
+	slices.Sort(paths)
+	return paths, nil
+}

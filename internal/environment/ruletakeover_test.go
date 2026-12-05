@@ -75,6 +75,9 @@ func TestTakeOverRulesReplacesGeneratorOutput(t *testing.T) {
 	for _, row := range placements {
 		if row.Kind == "rule" && row.State == "active" {
 			active++
+			if len(row.Paths) == 0 {
+				t.Fatalf("rule without paths: %+v", row)
+			}
 		}
 		if row.State == "drift" {
 			t.Fatalf("drift after take-over: %+v", row)
