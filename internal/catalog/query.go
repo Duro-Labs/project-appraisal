@@ -211,6 +211,25 @@ func (c *Catalog) Items(filter ItemFilter) ([]api.CatalogItem, error) {
 	return out, rows.Err()
 }
 
+func (c *Catalog) ItemWorkspaceKeys() (map[int64][]string, error) {
+	rows, err := c.db.Query(`SELECT DISTINCT v.item_id, o.workspace FROM catalog_versions v
+		JOIN catalog_origins o ON o.version_id=v.id WHERE o.workspace!='' ORDER BY v.item_id, o.workspace`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]string{}
+	for rows.Next() {
+		var itemID int64
+		var key string
+		if err := rows.Scan(&itemID, &key); err != nil {
+			return nil, err
+		}
+		out[itemID] = append(out[itemID], key)
+	}
+	return out, rows.Err()
+}
+
 func (c *Catalog) Sources() ([]api.Source, error) {
 	rows, err := c.db.Query(`SELECT id, kind, label, host, user, path, updated_at, counts FROM catalog_sources ORDER BY kind, label`)
 	if err != nil {

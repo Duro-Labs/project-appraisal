@@ -4,6 +4,8 @@ Measures where AI spend goes. `appraisal sweep` reads every local Claude Code, C
 
 The **Environment** view lists the skills, rules, memories, hooks and plugins found in each workspace and in the catalog. It shows which files are already in the catalog, which are built into a tool, and why a file was not ingested. Catalog items can have several versions from this machine or imported inventories, with origins and file diffs. Catalog scanning and browsing do not change the agent files on disk. The Environment view also acts on them: it activates skills globally or per project, shows drift between the catalog and the files on disk, takes a workspace over and restores backups. Every action shows a dry run first. Applied actions are backed up under the data folder's `backups/`, and backups are never pruned. Nothing is written until the location table in `internal/locations/locations.json` has been confirmed by `appraisal env probe-locations`.
 
+Sessions default to most recent activity in each group tree, with a Most tokens option. Environment workspaces and Catalog items default to recent session activity, with a Name option. Workspace activity uses the latest session whose working directory is inside that project; a catalog item uses the latest activity in a workspace where an origin was recorded. Global stays first in the workspace list, and entries without matching sessions follow dated entries.
+
     make build                     # builds web assets with Node, then the Go binary
     go build -o appraisal ./cmd/appraisal  # also works with committed web assets; no Node needed
     ./appraisal sweep              # incremental; JEV judges uncertain pairs (budget --max-judgments, default 500)

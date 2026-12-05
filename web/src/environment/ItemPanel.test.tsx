@@ -5,8 +5,8 @@ import { stubApi } from '../test-api';
 import { ItemPanel } from './ItemPanel';
 
 const workspaces = [
-  { ID: 1, Key: 'global', Name: 'Global', Remote: '', Global: true, Paths: [], Counts: {}, TakenOver: {} },
-  { ID: 2, Key: 'github.com/example-org/example-app', Name: 'example-app', Remote: 'github.com/example-org/example-app', Global: false, Paths: ['/work/example-app'], Counts: {}, TakenOver: {} },
+  { ID: 1, Key: 'global', Name: 'Global', Remote: '', Global: true, Paths: [], Counts: {}, TakenOver: {}, LastSessionAt: '' },
+  { ID: 2, Key: 'github.com/example-org/example-app', Name: 'example-app', Remote: 'github.com/example-org/example-app', Global: false, Paths: ['/work/example-app'], Counts: {}, TakenOver: {}, LastSessionAt: '' },
 ];
 const version = (ID: number) => ({ ID, Digest: `${ID}`.repeat(64).slice(0, 64), CreatedAt: '2026-12-01T00:00:00Z', Notes: [], Files: [], Origins: [] });
 const detail = (Kind: string) => ({

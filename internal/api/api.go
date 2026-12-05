@@ -49,6 +49,7 @@ type Workspace struct {
 	Paths             []string
 	Counts            map[string]int
 	TakenOver         map[string]time.Time
+	LastSessionAt     time.Time
 }
 
 type WorkspaceItem struct {
@@ -77,6 +78,7 @@ type CatalogItem struct {
 	Source, SourceState          string
 	SourceError                  string
 	Placements                   []PlacementSummary
+	LastSessionAt                time.Time
 }
 
 type PlacementSummary struct {

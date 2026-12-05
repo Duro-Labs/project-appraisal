@@ -79,6 +79,7 @@ export interface Workspace {
   Paths: string[];
   Counts: { [key: string]: number /* int */};
   TakenOver: { [key: string]: string};
+  LastSessionAt: string;
 }
 export interface WorkspaceItem {
   ItemID: number /* int64 */;
@@ -115,6 +116,7 @@ export interface CatalogItem {
   SourceState: string;
   SourceError: string;
   Placements: PlacementSummary[];
+  LastSessionAt: string;
 }
 export interface PlacementSummary {
   WorkspaceID: number /* int64 */;
