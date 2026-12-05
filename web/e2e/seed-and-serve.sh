@@ -19,6 +19,11 @@ cwd=$home/projects/example-app
 project=$(printf '%s' "$cwd" | sed 's/[^A-Za-z0-9]/-/g')
 mkdir -p "$home/.claude/projects/$project"
 sed "s|__CWD__|$cwd|" "$repo/testdata/e2e/session.jsonl" > "$home/.claude/projects/$project/e2e1.jsonl"
+memory=$home/.claude/projects/$project/memory
+mkdir -p "$memory"
+printf -- '---\nname: Deploy notes\ndescription: Invented fixture fact\n---\nDeploys go through the release branch.\n' > "$memory/deploy-notes.md"
+printf -- '---\nname: Testing style\n---\nPrefer table tests.\n' > "$memory/testing-style.md"
+printf -- '# Memory\n- [Deploy notes](deploy-notes.md) — invented\nHand-written prose stays.\n- [Testing style](testing-style.md)\n' > "$memory/MEMORY.md"
 
 skills=$home/.codex/skills
 g() { git -C "$skills" -c user.name=fixture -c user.email=fixture@example.invalid "$@"; }

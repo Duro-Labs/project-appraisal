@@ -214,6 +214,7 @@ export interface ActionRequest {
   Path: string;
   Kind: string;
   Run: string;
+  Expect: string;
 }
 export interface Change {
   Op: string;
@@ -225,6 +226,7 @@ export interface ActionResult {
   Refused: string;
   Run: string;
   BackupDir: string;
+  Digest: string;
   DryRun: boolean;
   Changes: Change[];
   Warnings: string[];

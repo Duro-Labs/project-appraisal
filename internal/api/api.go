@@ -165,12 +165,14 @@ type ActionRequest struct {
 	ItemID, WorkspaceID, VersionID int64
 	Tools                          []string
 	Path, Kind, Run                string
+	Expect                         string
 }
 
 type Change struct{ Op, Path, Detail string }
 
 type ActionResult struct {
 	Action, Refused, Run, BackupDir string
+	Digest                          string
 	DryRun                          bool
 	Changes                         []Change
 	Warnings, Backups, Commands     []string

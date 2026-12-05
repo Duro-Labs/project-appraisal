@@ -510,6 +510,9 @@ var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 // claudeProjectName is the folder Claude Code keeps a project's sessions and memory in.
 func claudeProjectName(dir string) string { return notAlnum.ReplaceAllString(dir, "-") }
 
+// ClaudeProjectName is the folder name Claude Code derives from a project root.
+func ClaudeProjectName(dir string) string { return claudeProjectName(dir) }
+
 func glob(pattern string) []string { paths, _ := filepath.Glob(pattern); return paths }
 
 func under(root string, parts ...string) string {

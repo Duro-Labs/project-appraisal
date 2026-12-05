@@ -77,6 +77,11 @@ func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.A
 			return fail(err)
 		}
 		warning, err := execute(o)
+		if errors.Is(err, errChangedSincePlan) && !catalogOnly[o.Kind] {
+			if rerr := run.Release(o.Path); rerr != nil {
+				err = errors.Join(err, rerr)
+			}
+		}
 		if err != nil {
 			return fail(fmt.Errorf("%s %s: %w", o.Kind, o.Path, err))
 		}
@@ -123,7 +128,9 @@ func (e *Env) removalRefusal(p *plan, o op, stops []string) string {
 	return ""
 }
 
-var changesPath = map[string]bool{"mkdir": true, "write": true, "replace": true, "link": true, "remove": true, "rmdir": true, "remove_tree": true, "copy_in": true, "config": true}
+var changesPath = map[string]bool{"mkdir": true, "write": true, "replace": true, "link": true, "remove": true, "rmdir": true, "remove_tree": true, "copy_in": true, "config": true, "memory_file": true, "memory_index": true}
+
+var errChangedSincePlan = errors.New("changed since planning")
 
 func (e *Env) stops(p *plan) ([]string, error) {
 	stops := append([]string{}, p.stops...)
@@ -145,7 +152,7 @@ func (e *Env) refuseLinked(o op, stops []string) error {
 	if !changesPath[o.Kind] {
 		return nil
 	}
-	if o.Kind == "config" {
+	if o.Kind == "config" || o.Kind == "memory_file" || o.Kind == "memory_index" {
 		parent := filepath.Dir(o.Path)
 		if info, err := os.Lstat(parent); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			target, _ := os.Readlink(parent)
@@ -174,21 +181,10 @@ func execute(o op) (string, error) {
 		return "", envfs.WriteLink(o.Path, o.Link)
 	case "remove":
 		return "", os.Remove(o.Path)
-	case "config":
-		st, err := envfs.Stat(o.Path)
-		if err != nil {
-			return "", err
-		}
-		if st.Type == "link" {
-			return "", fmt.Errorf("linked to %s: take over or unlink first", st.Link)
-		}
-		if o.SHA == "" && st.Type != "absent" || o.SHA != "" && (st.Type != "file" || st.SHA != o.SHA) {
-			return "", errors.New("changed since planning")
-		}
-		if o.Content == nil {
-			return "", os.Remove(o.Path)
-		}
-		return "", envfs.WriteFile(o.Path, o.Content, o.Mode)
+	case "config", "memory_file", "memory_index":
+		return "", writeChecked(o)
+	case "claim_memory", "claim_line", "adopt_memory", "adopt_line":
+		return "", checkUnchanged(o)
 	case "rmdir":
 		err := os.Remove(o.Path)
 		if errors.Is(err, fs.ErrExist) {
@@ -220,6 +216,30 @@ func execute(o op) (string, error) {
 		return "", os.Rename(copy, o.Path)
 	}
 	return "", fmt.Errorf("unknown op %q", o.Kind)
+}
+
+func checkUnchanged(o op) error {
+	st, err := envfs.Stat(o.Path)
+	if err != nil {
+		return err
+	}
+	if st.Type == "link" {
+		return fmt.Errorf("linked to %s: take over or unlink first", st.Link)
+	}
+	if o.SHA == "" && st.Type != "absent" || o.SHA != "" && (st.Type != "file" || st.SHA != o.SHA) {
+		return errChangedSincePlan
+	}
+	return nil
+}
+
+func writeChecked(o op) error {
+	if err := checkUnchanged(o); err != nil {
+		return err
+	}
+	if o.Content == nil {
+		return os.Remove(o.Path)
+	}
+	return envfs.WriteFile(o.Path, o.Content, o.Mode)
 }
 
 func clearPath(path string, links bool) error {

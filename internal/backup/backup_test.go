@@ -513,3 +513,31 @@ func TestRestoreOfAHookRunPutsItsEntryRowsBack(t *testing.T) {
 		t.Fatalf("entry still owned after restore: %v", err)
 	}
 }
+
+func TestReleasedPathIsNotPutBackOnAbort(t *testing.T) {
+	s := newStore(t)
+	dir := t.TempDir()
+	written, foreign := filepath.Join(dir, "a.md"), filepath.Join(dir, "MEMORY.md")
+	os.WriteFile(written, []byte("one\n"), 0o644)
+	os.WriteFile(foreign, []byte("index\n"), 0o644)
+	run, _ := s.Begin("add_to_project", nil, catalog.Snapshot{})
+	run.Keep(written)
+	os.WriteFile(written, []byte("ours\n"), 0o644)
+	run.Keep(foreign)
+	os.WriteFile(foreign, []byte("index\nwritten by another process\n"), 0o644)
+	if err := run.Release(written); err == nil {
+		t.Fatal("released a path that is not the last kept")
+	}
+	if err := run.Release(foreign); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Abort(); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(written); string(body) != "one\n" {
+		t.Fatalf("kept path not put back: %q", body)
+	}
+	if body, _ := os.ReadFile(foreign); string(body) != "index\nwritten by another process\n" {
+		t.Fatalf("released path overwritten: %q", body)
+	}
+}

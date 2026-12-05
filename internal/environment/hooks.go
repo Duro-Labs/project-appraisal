@@ -48,6 +48,9 @@ func (e *Env) placementPlan(action string, item catalog.ItemInfo, ws catalog.Wor
 	if item.Kind == "hook" {
 		return e.projectHook(action, item, ws, p, activate)
 	}
+	if item.Kind == "memory" {
+		return e.projectMemory(action, item, ws, p, activate)
+	}
 	return e.project(action, item, ws, p, activate, opts)
 }
 
