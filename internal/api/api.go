@@ -58,6 +58,14 @@ type WorkspaceItem struct {
 	State, Reason, Builtin  string
 	Paths                   []string
 	PlacementID, VersionID  int64
+	Exclusion               *Exclusion
+}
+
+type Exclusion struct {
+	WorkspaceID      int64
+	Workspace, State string
+	Tools, Paths     []string
+	Drift            []DriftFile
 }
 
 type CatalogItem struct {
@@ -126,6 +134,14 @@ type ItemDetail struct {
 	Source, SourceState string
 	SourceError         string
 	SourceVersionID     int64
+	Capabilities        []Capability
+	Exclusions          []Exclusion
+}
+
+type Capability struct {
+	Tool, Kind, Scope, Op string
+	Supported             bool
+	Setting, Reason       string
 }
 
 type DiffRow struct {
@@ -157,6 +173,8 @@ const (
 	ActionSetSource        = "set_source"
 	ActionFollowSource     = "follow_source"
 	ActionUpdateFromSource = "update_from_source"
+	ActionExclude          = "exclude"
+	ActionUnexclude        = "unexclude"
 )
 
 type ActionRequest struct {

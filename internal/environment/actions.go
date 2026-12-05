@@ -32,6 +32,10 @@ func (e *Env) Do(req api.ActionRequest) (api.ActionResult, error) {
 		return e.FollowSource(req)
 	case api.ActionUpdateFromSource:
 		return e.UpdateFromSource(req)
+	case api.ActionExclude:
+		return e.Exclude(req)
+	case api.ActionUnexclude:
+		return e.Unexclude(req)
 	default:
 		return api.ActionResult{}, badRequest("unknown action %q", req.Action)
 	}

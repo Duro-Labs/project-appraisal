@@ -9,6 +9,7 @@ export function stateLabel(row: Pick<WorkspaceItem, 'State'> & { Builtin?: strin
     case 'builtin': return `built into ${row.Builtin}`;
     case 'found_here': return 'found here';
     case 'drift': return 'drift · edited on disk';
+    case 'excluded': return 'excluded here';
     default: return row.State;
   }
 }

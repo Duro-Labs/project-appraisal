@@ -42,6 +42,7 @@ type plan struct {
 var catalogOnly = map[string]bool{
 	"save_version": true, "use_version": true, "claim_entry": true, "insert_entry": true,
 	"remove_entry": true, "replace_entry": true, "adopt_entry": true, "set_source": true,
+	"claim_setting": true, "insert_setting": true, "remove_setting": true, "replace_setting": true, "adopt_setting": true,
 	"claim_memory": true, "claim_line": true, "adopt_memory": true, "adopt_line": true,
 }
 

@@ -1,1 +1,1 @@
-{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/fmt-guard.sh"}]}]}}
+{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/fmt-guard.sh"}]}]},"enabledPlugins":{"fixture-plugin@fixture-market":true}}

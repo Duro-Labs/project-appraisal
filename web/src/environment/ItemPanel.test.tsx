@@ -96,6 +96,45 @@ test('hooks show script actions and the drift location', async () => {
   expect(screen.getByRole('region', { name: 'Placement in Global' })).toHaveTextContent('changed · PreToolUse Bash');
 });
 
+const cap = (Tool: string, Op: string, Scope: string, Supported: boolean, Reason = '') => ({ Tool, Kind: 'plugin', Scope, Op, Supported, Setting: Supported ? 'enabledPlugins' : '', Reason });
+const pluginDetail = (exclusions: unknown[] = []) => ({
+  ...detail('plugin'),
+  Item: { ...detail('plugin').Item, Key: 'plugin:fixture@market', Name: 'fixture@market', Tools: ['Claude'] },
+  Versions: [version(1)],
+  Placements: [{ ID: 9, WorkspaceID: 1, VersionID: 1, Workspace: 'Global', State: 'active', Follow: true, Behind: false, Tools: ['Claude'], Locations: ['Claude'], Paths: ['/h/.claude/settings.json'], Drift: [] }],
+  Capabilities: [cap('Claude', 'activate', 'global', true), cap('Codex', 'activate', 'global', false, 'plugins for Codex and Cursor are not managed'),
+    cap('Claude', 'exclude', 'project', true), cap('Codex', 'exclude', 'project', false, 'plugins for Codex and Cursor are not managed')],
+  Exclusions: exclusions,
+});
+
+test('plugins exclude from a project with unsupported tools disabled and explained', async () => {
+  const action = vi.fn().mockResolvedValue(dryRun);
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue(pluginDetail()), action };
+  render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
+  const section = (await screen.findByRole('heading', { name: 'Exclude from project' })).parentElement!;
+  const codex = within(section).getByRole('checkbox', { name: 'Codex' });
+  expect(codex).toBeDisabled();
+  expect(section).toHaveTextContent('Codex (plugins for Codex and Cursor are not managed)');
+  expect(screen.queryByRole('textbox', { name: 'Edit location' })).toBeNull();
+  await userEvent.click(within(section).getByRole('button', { name: 'Exclude from project' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'exclude', ItemID: 7, WorkspaceID: 2, Tools: ['Claude'], DryRun: true }));
+});
+
+test('an exclusion shows its files and offers undo and drift actions', async () => {
+  const action = vi.fn().mockResolvedValue(dryRun);
+  const x = { WorkspaceID: 2, Workspace: 'example-app', State: 'drift', Tools: ['Claude'], Paths: ['/work/example-app/.claude/settings.local.json'], Drift: [{ Path: '/work/example-app/.claude/settings.local.json', Status: 'missing', Detail: 'enabledPlugins · fixture@market' }] };
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue(pluginDetail([x])), action };
+  render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
+  const view = await screen.findByRole('region', { name: 'Exclusion in example-app' });
+  expect(view).toHaveTextContent('Drift: missing · enabledPlugins · fixture@market');
+  await userEvent.click(within(view).getByRole('button', { name: 'Revert drift' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'revert_drift', ItemID: 7, WorkspaceID: 2, Kind: 'exclusion' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('combobox', { name: 'Exclude from' })).toBeNull();
+  await userEvent.click(within(view).getByRole('button', { name: 'Undo exclusion' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'unexclude', ItemID: 7, WorkspaceID: 2 }));
+});
+
 test('a memory offers Add to project only, for Claude', async () => {
   const action = vi.fn().mockResolvedValue(dryRun);
   const memory = { ...detail('memory'), Item: { ...detail('memory').Item, Name: 'deploy-notes.md', Tools: ['Claude'] }, Placements: [] };

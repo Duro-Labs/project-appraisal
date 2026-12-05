@@ -11,7 +11,7 @@ type migration struct {
 	sql     string
 }
 
-var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}, {5, schemaV5}, {7, schemaV7}}
+var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}, {5, schemaV5}, {7, schemaV7}, {8, schemaV8}}
 
 const schemaV7 = `
 CREATE TABLE catalog_memory_lines (
@@ -22,6 +22,32 @@ CREATE TABLE catalog_memory_lines (
   UNIQUE(placement_id, idx));
 CREATE UNIQUE INDEX catalog_memory_lines_owner ON catalog_memory_lines(idx, file) WHERE active=1;
 CREATE INDEX catalog_memory_lines_placement ON catalog_memory_lines(placement_id);
+`
+
+const schemaV8 = `
+CREATE TABLE catalog_exclusions (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES catalog_items(id),
+  workspace_id INTEGER NOT NULL REFERENCES catalog_workspaces(id),
+  state TEXT NOT NULL CHECK (state IN ('active','inactive')),
+  tools TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL,
+  UNIQUE(item_id, workspace_id));
+CREATE TABLE catalog_setting_entries (
+  id INTEGER PRIMARY KEY,
+  placement_id INTEGER REFERENCES catalog_placements(id),
+  exclusion_id INTEGER REFERENCES catalog_exclusions(id),
+  tool TEXT NOT NULL, config TEXT NOT NULL, setting TEXT NOT NULL, key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT '' CHECK (created IN ('','object','file')),
+  active INTEGER NOT NULL DEFAULT 1,
+  CHECK ((placement_id IS NULL) <> (exclusion_id IS NULL)));
+CREATE UNIQUE INDEX catalog_setting_entries_owner ON catalog_setting_entries(config, setting, key) WHERE active=1;
+CREATE INDEX catalog_setting_entries_placement ON catalog_setting_entries(placement_id);
+CREATE INDEX catalog_setting_entries_exclusion ON catalog_setting_entries(exclusion_id);
+CREATE TABLE catalog_exclusion_excludes (
+  git_common TEXT NOT NULL, pattern TEXT NOT NULL,
+  exclusion_id INTEGER NOT NULL REFERENCES catalog_exclusions(id),
+  PRIMARY KEY(git_common, pattern, exclusion_id));
 `
 
 const schemaV5 = `

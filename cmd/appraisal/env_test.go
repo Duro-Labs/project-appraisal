@@ -178,6 +178,22 @@ func TestEnvUpdateSourcesPrintsFinishedUpdatesBeforeAnError(t *testing.T) {
 	}
 }
 
+func TestEnvExcludeAndPluginTakeOverCommands(t *testing.T) {
+	home := t.TempDir()
+	var out bytes.Buffer
+	env := envEnv{Home: home, DataDir: filepath.Join(t.TempDir(), "data"), Host: "h", Out: &out,
+		Homes: locations.Homes{Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Cursor: filepath.Join(home, ".cursor"), Agents: filepath.Join(home, ".agents")}}
+	if err := runEnv([]string{"take-over", "global", "--kind", "plugin"}, env); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "refused: no unmanaged plugin switches to take over\n" {
+		t.Fatalf("take-over output: %q", out.String())
+	}
+	if err := runEnv([]string{"exclude", "plugin:nothing@market", "global"}, env); err == nil || !strings.Contains(err.Error(), `no item "plugin:nothing@market"`) {
+		t.Fatalf("unknown item: %v", err)
+	}
+}
+
 func TestEnvTakeOverMemoryKindAndExpect(t *testing.T) {
 	home := t.TempDir()
 	app := filepath.Join(home, "projects", "example-app")

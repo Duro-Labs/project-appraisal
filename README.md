@@ -34,6 +34,16 @@ Global hook placements manage individual entries in Claude's `settings.json` and
 
 The CLI equivalent is `appraisal env take-over global --kind hook` for a dry run, or `appraisal env take-over global --kind hook --apply` to write.
 
+## Plugins and project exclusion
+
+Claude plugins are switched by members of `enabledPlugins`: Global placements own a member in `~/.claude/settings.json`, project placements one in each worktree's `.claude/settings.local.json`. Ownership is the exact member; every other byte of the file, including hook entries, is left as it is. Codex and Cursor plugins are not managed. `Take over plugins` claims each `true` member naming an installed catalog plugin in place, without writing; `false` members are listed and left alone. An owned member drifts as `missing`, `changed` or `unreadable`.
+
+An item active in Global can be excluded from one project with `Exclude from project`, for the tools whose capability the item panel shows as supported: a Claude plugin gets `"<plugin>": false` in `enabledPlugins`, a Claude skill `"<skill>": "off"` in `skillOverrides`. Both go into the project's `.claude/settings.local.json`; a tracked copy of that file is refused, and an untracked one is added to `.git/info/exclude`. Rules and memories are reported unsupported until their Global layout gives Claude a whole file to exclude. `Undo exclusion` removes what the exclusion added. The capability table is at `GET /api/capabilities`.
+
+    ./appraisal env take-over global --kind plugin                    # dry run; add --apply to write
+    ./appraisal env exclude plugin:NAME@MARKET /path/to/project      # dry run; add --apply to write
+    ./appraisal env unexclude plugin:NAME@MARKET /path/to/project --apply
+
 ## Memories
 
 Memory placements manage Claude project memories: one file in the project's memory folder under `~/.claude/projects/<key>/memory/` and the one line in `MEMORY.md` that links it. Claude keeps one memory folder per git repository, so all worktrees of a project share it. Claude has no global memory folder, and Codex and Cursor memories are not supported. A project whose settings move the memory folder (`autoMemoryDirectory`) is refused. A memory file the catalog does not own is never drift and is never removed, and hand-written index lines and prose keep their bytes. Adding a memory creates the folder and `MEMORY.md` when they are missing; deactivating removes the owned file and line, and removes `MEMORY.md` only if the catalog created it and it is now empty. Folders are left in place.
