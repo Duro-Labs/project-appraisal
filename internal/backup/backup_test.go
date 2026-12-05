@@ -481,8 +481,10 @@ func TestSkillRunsStoreNoEntriesKeySoOlderRunsStillRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, col := range []string{"db_before", "db_after"} {
-		if strings.Contains(mustColumn(t, s, col, run.ID), "Entries") {
-			t.Fatalf("%s names Entries", col)
+		for _, key := range []string{"Entries", "Blocks"} {
+			if strings.Contains(mustColumn(t, s, col, run.ID), key) {
+				t.Fatalf("%s names %s", col, key)
+			}
 		}
 	}
 	if _, err := s.Restore(run.ID); err != nil {
@@ -511,5 +513,29 @@ func TestRestoreOfAHookRunPutsItsEntryRowsBack(t *testing.T) {
 	}
 	if _, err := c.EntryOwner(row.Config, row.Event, row.Matcher, row.Entry); err != catalog.ErrNotFound {
 		t.Fatalf("entry still owned after restore: %v", err)
+	}
+}
+
+func TestRestoreOfARuleRunPutsItsBlockRowsBack(t *testing.T) {
+	s := newStore(t)
+	c := s.Catalog
+	src, _ := c.AddSource(catalog.Source{Kind: "scan", Label: "this machine"})
+	ref, _ := c.PutVersion(catalog.NewVersion{Key: "rule:RULES.md#a", Kind: "rule", Name: "RULES.md#a", Files: []catalog.File{{Path: "a.md", Mode: 0o644, Content: []byte("# A\n")}}, Origin: catalog.Origin{SourceID: src, Path: "/x"}})
+	global, _ := c.GlobalWorkspace()
+	keys := []catalog.PlacementKey{{ItemID: ref.ItemID, WorkspaceID: global}}
+	snap, _ := c.SnapshotPlacements(keys, nil)
+	run, _ := s.Begin("make_global", nil, snap)
+	row := catalog.RuleBlock{Tools: []string{"Codex"}, Target: "/fixture/AGENTS.md", Key: "rule:RULES.md#a", Block: "b", Active: true}
+	if _, err := c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: global, State: "active", VersionID: ref.VersionID}, Blocks: []catalog.RuleBlock{row}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Restore(run.ID); err != nil {
+		t.Fatalf("restore of a run that created block rows: %v", err)
+	}
+	if _, err := c.BlockOwner(row.Target, row.Key); err != catalog.ErrNotFound {
+		t.Fatalf("block still owned after restore: %v", err)
 	}
 }

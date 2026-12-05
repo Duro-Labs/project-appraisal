@@ -78,6 +78,7 @@ type PlacementChange struct {
 	Projections []Projection
 	Excludes    []Exclude
 	Entries     []ConfigEntry
+	Blocks      []RuleBlock
 }
 
 type Snapshot struct {
@@ -88,6 +89,7 @@ type Snapshot struct {
 	Excludes    []ExcludeRow
 	Takeovers   []Takeover
 	Entries     []ConfigEntry `json:",omitempty"`
+	Blocks      []RuleBlock   `json:",omitempty"`
 	SourceIDs   []int64       `json:",omitempty"`
 	Sources     []SourcePath  `json:",omitempty"`
 }
@@ -219,6 +221,17 @@ func (c *Catalog) SavePlacement(ch PlacementChange) (int64, error) {
 		for _, entry := range ch.Entries {
 			entry.PlacementID = id
 			if err := insertConfigEntry(tx, entry); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if ch.Blocks != nil {
+		if _, err := tx.Exec(`DELETE FROM catalog_rule_blocks WHERE placement_id=?`, id); err != nil {
+			return 0, err
+		}
+		for _, b := range ch.Blocks {
+			b.PlacementID = id
+			if err := insertRuleBlock(tx, b); err != nil {
 				return 0, err
 			}
 		}
@@ -399,6 +412,15 @@ func (c *Catalog) SnapshotPlacements(keys []PlacementKey, workspaces []int64) (S
 			return Snapshot{}, err
 		}
 		s.Entries = append(s.Entries, entries...)
+		blockRows, err := tx.Query(`SELECT `+ruleBlockColumns+` FROM catalog_rule_blocks WHERE placement_id=? ORDER BY id`, p.ID)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		blocks, err := scanRuleBlocks(blockRows)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		s.Blocks = append(s.Blocks, blocks...)
 		rows, err := tx.Query(`SELECT `+projectionColumns+` FROM catalog_projections WHERE placement_id=?`, p.ID)
 		if err != nil {
 			return Snapshot{}, err
@@ -485,7 +507,7 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 		if err != nil {
 			return err
 		}
-		for _, stmt := range []string{`DELETE FROM catalog_config_entries WHERE placement_id=?`, `DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
+		for _, stmt := range []string{`DELETE FROM catalog_config_entries WHERE placement_id=?`, `DELETE FROM catalog_rule_blocks WHERE placement_id=?`, `DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
 			if _, err := tx.Exec(stmt, id); err != nil {
 				return err
 			}
@@ -508,6 +530,11 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 	}
 	for _, entry := range s.Entries {
 		if err := insertConfigEntry(tx, entry); err != nil {
+			return err
+		}
+	}
+	for _, b := range s.Blocks {
+		if err := insertRuleBlock(tx, b); err != nil {
 			return err
 		}
 	}

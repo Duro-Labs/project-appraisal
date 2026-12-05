@@ -11,7 +11,19 @@ type migration struct {
 	sql     string
 }
 
-var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}, {5, schemaV5}}
+var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}, {5, schemaV5}, {6, schemaV6}}
+
+const schemaV6 = `
+CREATE TABLE catalog_rule_blocks (
+  id INTEGER PRIMARY KEY,
+  placement_id INTEGER NOT NULL REFERENCES catalog_placements(id),
+  tools TEXT NOT NULL DEFAULT '[]', target TEXT NOT NULL, key TEXT NOT NULL, block TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT '' CHECK (created IN ('','eol','file')),
+  active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(placement_id, target, key));
+CREATE UNIQUE INDEX catalog_rule_blocks_owner ON catalog_rule_blocks(target, key) WHERE active=1;
+CREATE INDEX catalog_rule_blocks_placement ON catalog_rule_blocks(placement_id);
+`
 
 const schemaV5 = `
 CREATE TABLE catalog_config_entries (
