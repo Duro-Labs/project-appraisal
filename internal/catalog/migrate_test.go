@@ -9,12 +9,12 @@ import (
 
 func TestOpenMigratesFreshDatabase(t *testing.T) {
 	c := open(t)
-	var version int
-	if err := c.db.QueryRow(`SELECT MAX(version) FROM catalog_migrations`).Scan(&version); err != nil {
+	var version, count int
+	if err := c.db.QueryRow(`SELECT MAX(version), COUNT(*) FROM catalog_migrations`).Scan(&version, &count); err != nil {
 		t.Fatal(err)
 	}
-	if version != len(migrations) {
-		t.Fatalf("migration version = %d, want %d", version, len(migrations))
+	if last := migrations[len(migrations)-1].version; version != last || count != len(migrations) {
+		t.Fatalf("migrations: max %d count %d, want max %d count %d", version, count, last, len(migrations))
 	}
 	for _, table := range []string{"catalog_findings", "catalog_hook_bindings", "catalog_placements", "catalog_projections", "catalog_excludes", "catalog_takeovers", "catalog_backup_runs", "catalog_backups"} {
 		var n int

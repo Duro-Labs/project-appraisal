@@ -11,7 +11,18 @@ type migration struct {
 	sql     string
 }
 
-var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}, {5, schemaV5}}
+var migrations = []migration{{1, schemaV1}, {2, schemaV2}, {3, schemaV3}, {4, schemaV4}, {5, schemaV5}, {7, schemaV7}}
+
+const schemaV7 = `
+CREATE TABLE catalog_memory_lines (
+  id INTEGER PRIMARY KEY,
+  placement_id INTEGER NOT NULL REFERENCES catalog_placements(id),
+  idx TEXT NOT NULL, file TEXT NOT NULL, line TEXT NOT NULL, after TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(placement_id, idx));
+CREATE UNIQUE INDEX catalog_memory_lines_owner ON catalog_memory_lines(idx, file) WHERE active=1;
+CREATE INDEX catalog_memory_lines_placement ON catalog_memory_lines(placement_id);
+`
 
 const schemaV5 = `
 CREATE TABLE catalog_config_entries (

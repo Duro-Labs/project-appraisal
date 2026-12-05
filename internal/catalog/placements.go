@@ -78,6 +78,7 @@ type PlacementChange struct {
 	Projections []Projection
 	Excludes    []Exclude
 	Entries     []ConfigEntry
+	MemoryLines []MemoryLine
 }
 
 type Snapshot struct {
@@ -88,6 +89,7 @@ type Snapshot struct {
 	Excludes    []ExcludeRow
 	Takeovers   []Takeover
 	Entries     []ConfigEntry `json:",omitempty"`
+	MemoryLines []MemoryLine  `json:",omitempty"`
 	SourceIDs   []int64       `json:",omitempty"`
 	Sources     []SourcePath  `json:",omitempty"`
 }
@@ -219,6 +221,17 @@ func (c *Catalog) SavePlacement(ch PlacementChange) (int64, error) {
 		for _, entry := range ch.Entries {
 			entry.PlacementID = id
 			if err := insertConfigEntry(tx, entry); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if ch.MemoryLines != nil {
+		if _, err := tx.Exec(`DELETE FROM catalog_memory_lines WHERE placement_id=?`, id); err != nil {
+			return 0, err
+		}
+		for _, line := range ch.MemoryLines {
+			line.PlacementID = id
+			if err := insertMemoryLine(tx, line); err != nil {
 				return 0, err
 			}
 		}
@@ -399,6 +412,15 @@ func (c *Catalog) SnapshotPlacements(keys []PlacementKey, workspaces []int64) (S
 			return Snapshot{}, err
 		}
 		s.Entries = append(s.Entries, entries...)
+		lineRows, err := tx.Query(`SELECT `+memoryLineColumns+` FROM catalog_memory_lines WHERE placement_id=? ORDER BY id`, p.ID)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		lines, err := scanMemoryLines(lineRows)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		s.MemoryLines = append(s.MemoryLines, lines...)
 		rows, err := tx.Query(`SELECT `+projectionColumns+` FROM catalog_projections WHERE placement_id=?`, p.ID)
 		if err != nil {
 			return Snapshot{}, err
@@ -485,7 +507,7 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 		if err != nil {
 			return err
 		}
-		for _, stmt := range []string{`DELETE FROM catalog_config_entries WHERE placement_id=?`, `DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
+		for _, stmt := range []string{`DELETE FROM catalog_config_entries WHERE placement_id=?`, `DELETE FROM catalog_memory_lines WHERE placement_id=?`, `DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
 			if _, err := tx.Exec(stmt, id); err != nil {
 				return err
 			}
@@ -508,6 +530,11 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 	}
 	for _, entry := range s.Entries {
 		if err := insertConfigEntry(tx, entry); err != nil {
+			return err
+		}
+	}
+	for _, line := range s.MemoryLines {
+		if err := insertMemoryLine(tx, line); err != nil {
 			return err
 		}
 	}
