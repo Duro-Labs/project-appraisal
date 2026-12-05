@@ -21,6 +21,11 @@ mkdir -p "$home/.claude/projects/$project"
 plugin=$home/.claude/plugins/cache/fixture-market/fixture-plugin/1.0.0
 printf '{"version":2,"plugins":{"fixture-plugin@fixture-market":[{"scope":"user","installPath":"%s","version":"1.0.0"}]}}\n' "$plugin" > "$home/.claude/plugins/installed_plugins.json"
 sed "s|__CWD__|$cwd|" "$repo/testdata/e2e/session.jsonl" > "$home/.claude/projects/$project/e2e1.jsonl"
+memory=$home/.claude/projects/$project/memory
+mkdir -p "$memory"
+printf -- '---\nname: Deploy notes\ndescription: Invented fixture fact\n---\nDeploys go through the release branch.\n' > "$memory/deploy-notes.md"
+printf -- '---\nname: Testing style\n---\nPrefer table tests.\n' > "$memory/testing-style.md"
+printf -- '# Memory\n- [Deploy notes](deploy-notes.md) — invented\nHand-written prose stays.\n- [Testing style](testing-style.md)\n' > "$memory/MEMORY.md"
 
 skills=$home/.codex/skills
 g() { git -C "$skills" -c user.name=fixture -c user.email=fixture@example.invalid "$@"; }

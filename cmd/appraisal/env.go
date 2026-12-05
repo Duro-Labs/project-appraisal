@@ -93,8 +93,9 @@ func runEnv(args []string, env envEnv) error {
 	data := fs.String("data", env.DataDir, "data directory")
 	table := fs.String("locations", "", "location table file")
 	apply := fs.Bool("apply", false, "apply the change (default is a dry run)")
-	kind := fs.String("kind", "skill", "take-over: skill, hook or plugin")
+	kind := fs.String("kind", "skill", "take-over: skill, hook, plugin or memory")
 	tools := fs.String("tools", "", "exclude: comma-separated tools (default: the Global placement's tools)")
+	expect := fs.String("expect", "", "with --apply: refuse unless the plan matches this dry-run digest")
 	cursorAnswer := fs.String("cursor-answer", "", "file holding Cursor's answer")
 	outFile := fs.String("out", "", "probe-finish: file to write the table to")
 	pos, err := parseInterleaved(fs, args[1:])
@@ -137,14 +138,14 @@ func runEnv(args []string, env envEnv) error {
 		if err := json.Unmarshal([]byte(pos[0]), &req); err != nil {
 			return fmt.Errorf("action JSON: %w", err)
 		}
-		req.DryRun = dry
+		req.DryRun, req.Expect = dry, *expect
 		return doAction(e, req, w)
 	case "take-over":
 		id, err := workspaceFor(e, pos[0])
 		if err != nil {
 			return err
 		}
-		return doAction(e, api.ActionRequest{Action: api.ActionTakeOver, Kind: *kind, WorkspaceID: id, DryRun: dry}, w)
+		return doAction(e, api.ActionRequest{Action: api.ActionTakeOver, Kind: *kind, WorkspaceID: id, DryRun: dry, Expect: *expect}, w)
 	case "exclude", "unexclude":
 		item, err := itemFor(e, pos[0])
 		if err != nil {
@@ -161,6 +162,7 @@ func runEnv(args []string, env envEnv) error {
 		if *tools != "" {
 			req.Tools = strings.Split(*tools, ",")
 		}
+		req.Expect = *expect
 		return doAction(e, req, w)
 	case "backups":
 		runs, err := e.BackupRuns()
@@ -365,5 +367,8 @@ func printResult(w io.Writer, res api.ActionResult) {
 		for _, c := range res.Warnings {
 			fmt.Fprintf(w, "  %s\n", c)
 		}
+	}
+	if res.DryRun && res.Refused == "" && res.Digest != "" {
+		fmt.Fprintf(w, "digest %s\n", res.Digest)
 	}
 }

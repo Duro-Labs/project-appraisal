@@ -21,3 +21,18 @@ test('Global workspace offers plugin take-over', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Take over plugins' }));
   expect(action).toHaveBeenCalledWith(expect.objectContaining({ Action: 'take_over', WorkspaceID: 1, Kind: 'plugin', DryRun: true }));
 });
+
+test('a project workspace offers memory take-over and Global does not', async () => {
+  const action = vi.fn().mockResolvedValue({ Action: 'take_over', Refused: '', Run: '', BackupDir: '', Digest: 'd1', DryRun: true, Changes: [], Warnings: [], Backups: [], Commands: [] });
+  const api = { ...stubApi, workspaces: vi.fn().mockResolvedValue([
+    { ID: 1, Key: 'global', Name: 'Global', Remote: '', Global: true, Paths: [], Counts: {}, TakenOver: {} },
+    { ID: 2, Key: 'github.com/example-org/example-app', Name: 'example-app', Remote: 'github.com/example-org/example-app', Global: false, Paths: ['/work/example-app'], Counts: {}, TakenOver: { memory: '2026-12-04T21:00:00Z' } },
+  ]), workspaceItems: vi.fn().mockResolvedValue([]), action };
+  render(<ApiContext.Provider value={api}><EnvironmentView /></ApiContext.Provider>);
+  await screen.findByRole('button', { name: 'Take over hooks' });
+  expect(screen.queryByRole('button', { name: 'Take over memories' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: /example-app/ }));
+  expect(await screen.findByText('Memories taken over 2026-12-04')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Take over memories' }));
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({ Action: 'take_over', WorkspaceID: 2, Kind: 'memory', DryRun: true }));
+});

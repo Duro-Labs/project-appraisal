@@ -179,6 +179,23 @@ func (r *Run) Keep(path string) error {
 	return nil
 }
 
+func (r *Run) Release(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	last := len(r.kept) - 1
+	if last < 0 || r.kept[last].path != path {
+		return fmt.Errorf("release %s: not the last kept path", path)
+	}
+	if _, err := r.store.db().Exec(`DELETE FROM catalog_backups WHERE run=? AND seq=?`, r.ID, r.kept[last].seq); err != nil {
+		return err
+	}
+	r.kept = r.kept[:last]
+	delete(r.seen, path)
+	return nil
+}
+
 func (r *Run) Finish() error {
 	after, err := r.store.Catalog.SnapshotPlacements(r.before.Keys, r.before.Workspaces)
 	if err != nil {

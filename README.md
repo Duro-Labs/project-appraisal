@@ -44,6 +44,14 @@ An item active in Global can be excluded from one project with `Exclude from pro
     ./appraisal env exclude plugin:NAME@MARKET /path/to/project      # dry run; add --apply to write
     ./appraisal env unexclude plugin:NAME@MARKET /path/to/project --apply
 
+## Memories
+
+Memory placements manage Claude project memories: one file in the project's memory folder under `~/.claude/projects/<key>/memory/` and the one line in `MEMORY.md` that links it. Claude keeps one memory folder per git repository, so all worktrees of a project share it. Claude has no global memory folder, and Codex and Cursor memories are not supported. A project whose settings move the memory folder (`autoMemoryDirectory`) is refused. A memory file the catalog does not own is never drift and is never removed, and hand-written index lines and prose keep their bytes. Adding a memory creates the folder and `MEMORY.md` when they are missing; deactivating removes the owned file and line, and removes `MEMORY.md` only if the catalog created it and it is now empty. Folders are left in place.
+
+`Take over memories` on a project claims the scanned memory files and their index lines in place and writes nothing; files the last scan has not seen are listed and stay unmanaged until a rescan. An owned memory can drift as `missing` or `changed`, and its line as `missing`, `reworded`, `duplicated` or `unreadable`. Every write and claim rechecks its file and the index right before it happens and fails the run if a session changed them since the plan; a session that writes in the instant between the recheck and the write can still lose that write, and the backup run holds the previous bytes.
+
+Apply sends the dry run's digest, so a plan that changed since the review is refused. In the CLI, a dry run prints `digest <hex>`; pass it back with `--expect`: `appraisal env take-over /path/to/project --kind memory`, then `appraisal env take-over /path/to/project --kind memory --apply --expect <hex>`.
+
 Reads `~/.claude/projects` plus any archived copies unpacked to `<data>/archives/claude/<name>/projects` (a session already present live is never replaced by its archived copy), `$CODEX_HOME` (default `~/.codex`) and every Hermes profile `state.db` under `$HERMES_HOME` (default `$XDG_DATA_HOME/hermes` if present, else `~/.hermes`), all read-only. Writes only `$XDG_DATA_HOME/project-appraisal/appraisal.db` (default `~/.local/share/project-appraisal/`).
 
 Optional Obsidian Vault connector following the [hoard](https://github.com/Duro-Labs/hoard) layout: it groups non-code sessions by Vault subject folder and links sessions that wrote the same Vault note. The root comes from `--vault <root>`, `APPRAISAL_VAULT=<root>`, or hoard's `HOARD_VAULT_ROOT`; off by default. Only session cards (prompt excerpts, file names, branch) are sent to TypeSafe JEV; the key comes from `TYPESAFE_API_KEY` or Hermes's `.env`.

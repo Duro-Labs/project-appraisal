@@ -33,7 +33,7 @@ export function ItemPanel({ itemId, workspaces, onChanged }: { itemId: number; w
   if (!detail) return <p className="muted">Loading item…</p>;
   return <article className="item-panel"><h2>{detail.Item.Name}</h2>{detail.Item.Description && <p>{detail.Item.Description}</p>}<p className="muted">{detail.Item.Tools.join(' + ')}</p>{error && <p role="alert">{error}</p>}
     {pending && <ActionDialog request={pending} onClose={closeDialog} />}
-    {['skill', 'hook', 'plugin'].includes(detail.Item.Kind)
+    {['skill', 'hook', 'plugin', 'memory'].includes(detail.Item.Kind)
       ? <SkillActions detail={detail} workspaces={workspaces} onAction={setPending} />
       : <p className="muted">Actions for {detail.Item.Kind}s arrive in a later phase.</p>}
     <ExclusionSection detail={detail} workspaces={workspaces} onAction={setPending} />
@@ -56,9 +56,10 @@ function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; wo
   const [source, setSource] = useState(detail.Source);
   useEffect(() => setSource(detail.Source), [ItemID, detail.Source]);
   const unsupported = (detail.Capabilities ?? []).filter(c => c.Op === 'activate' && c.Scope === 'global' && !c.Supported && !detail.Item.Tools.includes(c.Tool) && detail.Item.Kind === 'plugin');
-  const projectable = detail.Item.Kind === 'skill' || detail.Item.Kind === 'plugin';
+  const memory = detail.Item.Kind === 'memory';
+  const projectable = detail.Item.Kind === 'skill' || detail.Item.Kind === 'plugin' || memory;
   return <>
-    {detail.Item.Kind !== 'plugin' && <section className="edit-location"><label>{detail.Item.Kind === 'hook' ? 'Edit location (script)' : 'Edit location'}<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
+    {!memory && detail.Item.Kind !== 'plugin' && <section className="edit-location"><label>{detail.Item.Kind === 'hook' ? 'Edit location (script)' : 'Edit location'}<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
       <button onClick={() => onAction(request('set_source', { ItemID, Path: source }))}>Set edit location</button>
       {detail.Source && <button onClick={() => onAction(request('set_source', { ItemID, Path: '' }))}>Clear</button>}
       {detail.Source && (detail.SourceState === 'unreadable'
@@ -67,9 +68,9 @@ function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; wo
     </section>}
     {detail.Placements.length > 0 && <><h3>Placements</h3>{detail.Placements.map(p => <PlacementView key={p.ID} placement={p} detail={detail} global={workspaces.find(w => w.ID === p.WorkspaceID)?.Global ?? false} onAction={onAction} />)}</>}
     <section className="activate"><h3>Activate</h3>
-      <fieldset><legend>Tools</legend>{detail.Item.Tools.map(tool => <label key={tool}><input type="checkbox" checked={tools.includes(tool)} onChange={e => toggle(tool, e.target.checked)} />{tool}</label>)}
+      {!memory && <><fieldset><legend>Tools</legend>{detail.Item.Tools.map(tool => <label key={tool}><input type="checkbox" checked={tools.includes(tool)} onChange={e => toggle(tool, e.target.checked)} />{tool}</label>)}
         {unsupported.map(c => <Unsupported key={c.Tool} cell={c} />)}</fieldset>
-      <button disabled={tools.length === 0} onClick={() => onAction(request('make_global', { ItemID, Tools: tools }))}>Make global</button>
+      <button disabled={tools.length === 0} onClick={() => onAction(request('make_global', { ItemID, Tools: tools }))}>Make global</button></>}
       {projectable && <><label>Project<select value={project} onChange={e => setProject(Number(e.target.value))}>{projects.map(w => <option key={w.ID} value={w.ID}>{w.Name}</option>)}</select></label>
       <button disabled={tools.length === 0 || !project} onClick={() => onAction(request('add_to_project', { ItemID, WorkspaceID: project, Tools: tools }))}>Add to project</button></>}
     </section>
@@ -89,7 +90,7 @@ function PlacementView({ placement: p, detail, global, onAction }: { placement: 
     {(p.State === 'active' || p.State === 'drift') && <button onClick={() => onAction(request('deactivate', at))}>Deactivate</button>}
     {p.State === 'inactive' && <button onClick={() => onAction(global ? request('make_global', { ItemID: at.ItemID, Tools: p.Tools }) : request('add_to_project', { ...at, Tools: p.Tools }))}>Activate</button>}
     {p.Drift.length > 0 && <><button onClick={() => onAction(request('adopt_drift', at))}>Adopt drift</button><button onClick={() => onAction(request('revert_drift', at))}>Revert drift</button></>}
-    {detail.Item.Kind === 'skill' && detail.Versions.length >= 2 && <><label>Version<select value={version} onChange={e => setVersion(Number(e.target.value))}>{detail.Versions.map(v => <option key={v.ID} value={v.ID}>{shortSha(v.Digest)}</option>)}</select></label><button disabled={version === p.VersionID} onClick={() => onAction(request('choose_version', { ...at, VersionID: version }))}>Use version</button></>}
+    {(detail.Item.Kind === 'skill' || detail.Item.Kind === 'memory') && detail.Versions.length >= 2 && <><label>Version<select value={version} onChange={e => setVersion(Number(e.target.value))}>{detail.Versions.map(v => <option key={v.ID} value={v.ID}>{shortSha(v.Digest)}</option>)}</select></label><button disabled={version === p.VersionID} onClick={() => onAction(request('choose_version', { ...at, VersionID: version }))}>Use version</button></>}
   </section>;
 }
 

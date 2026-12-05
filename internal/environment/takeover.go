@@ -26,9 +26,12 @@ func (e *Env) TakeOver(req api.ActionRequest) (api.ActionResult, error) {
 	if req.Kind == "plugin" {
 		return e.takeOverPlugins(req)
 	}
+	if req.Kind == "memory" {
+		return e.takeOverMemories(req)
+	}
 	pl := &plan{action: api.ActionTakeOver, workspaces: []int64{req.WorkspaceID}}
 	if req.Kind != "" && req.Kind != "skill" {
-		pl.refused = "only skills, hooks and plugins can be taken over in this phase"
+		pl.refused = "only skills, hooks, plugins and memories can be taken over"
 		return e.finish(pl, req)
 	}
 	if req.WorkspaceID == 0 {

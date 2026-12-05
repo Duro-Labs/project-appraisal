@@ -26,7 +26,7 @@ export function ActionDialog({ request, onClose }: { request: ActionRequest; onC
   const apply = async () => {
     setBusy(true);
     try {
-      const result = await api.action({ ...request, DryRun: false });
+      const result = await api.action({ ...request, DryRun: false, Expect: plan?.Digest ?? '' });
       if (result.Refused) { setError(result.Refused); setApplyRefused(true); } else setApplied(result);
     } catch (e) { setError(String(e)); }
     setBusy(false);

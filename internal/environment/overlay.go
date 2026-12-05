@@ -82,8 +82,12 @@ func (e *Env) WorkspaceItems(workspaceID int64) ([]api.WorkspaceItem, error) {
 			}
 			roots := []string{}
 			for _, projection := range projections {
-				if !slices.Contains(roots, projection.Root) {
-					roots = append(roots, projection.Root)
+				root := projection.Root
+				if row.Kind == "memory" {
+					root = projection.Path
+				}
+				if !slices.Contains(roots, root) {
+					roots = append(roots, root)
 				}
 			}
 			slices.Sort(roots)
@@ -207,8 +211,12 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 				if !slices.Contains(locations, row.Location) {
 					locations = append(locations, row.Location)
 				}
-				if !slices.Contains(roots, row.Root) {
-					roots = append(roots, row.Root)
+				root := row.Root
+				if info.Kind == "memory" {
+					root = row.Path
+				}
+				if !slices.Contains(roots, root) {
+					roots = append(roots, root)
 				}
 			}
 		}

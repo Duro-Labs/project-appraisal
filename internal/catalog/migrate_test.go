@@ -16,7 +16,7 @@ func TestOpenMigratesFreshDatabase(t *testing.T) {
 	if last := migrations[len(migrations)-1].version; version != last || applied != len(migrations) {
 		t.Fatalf("migrations: max %d of %d applied, want %d of %d", version, applied, last, len(migrations))
 	}
-	for _, table := range []string{"catalog_findings", "catalog_hook_bindings", "catalog_placements", "catalog_projections", "catalog_excludes", "catalog_takeovers", "catalog_backup_runs", "catalog_backups", "catalog_exclusions", "catalog_setting_entries", "catalog_exclusion_excludes"} {
+	for _, table := range []string{"catalog_findings", "catalog_hook_bindings", "catalog_placements", "catalog_projections", "catalog_excludes", "catalog_takeovers", "catalog_backup_runs", "catalog_backups", "catalog_memory_lines", "catalog_exclusions", "catalog_setting_entries", "catalog_exclusion_excludes"} {
 		var n int
 		if err := c.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil {
 			t.Fatal(err)
