@@ -295,3 +295,33 @@ func TestConcurrentIndexWriteAbortsAndRestores(t *testing.T) {
 		t.Fatalf("placement saved: %v", err)
 	}
 }
+
+func TestOverlayShowsMemoryFilePaths(t *testing.T) {
+	h := newMemHome(t)
+	ref := h.memory("deploy-notes.md", deployNotes)
+	h.add(ref.ItemID, false)
+	file := filepath.Join(h.dir, "deploy-notes.md")
+	items, err := h.env.WorkspaceItems(h.ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range items {
+		if it.ItemID == ref.ItemID {
+			found = true
+			if it.State != "active" || len(it.Paths) != 1 || it.Paths[0] != file {
+				t.Fatalf("workspace row %+v", it)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no workspace row")
+	}
+	detail, err := h.env.Item(ref.ItemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := detail.Placements[0]; len(p.Paths) != 1 || p.Paths[0] != file || len(p.Locations) != 1 || p.Locations[0] != memoryLocation {
+		t.Fatalf("placement %+v", p)
+	}
+}
