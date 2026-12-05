@@ -173,6 +173,16 @@ export interface ItemDetail {
   SourceState: string;
   SourceError: string;
   SourceVersionID: number /* int64 */;
+  Capabilities: Capability[];
+}
+export interface Capability {
+  Tool: string;
+  Kind: string;
+  Scope: string;
+  Op: string;
+  Supported: boolean;
+  Setting: string;
+  Reason: string;
 }
 export interface DiffRow {
   Op: string;
@@ -204,6 +214,8 @@ export const ActionRestoreBackup = "restore_backup";
 export const ActionSetSource = "set_source";
 export const ActionFollowSource = "follow_source";
 export const ActionUpdateFromSource = "update_from_source";
+export const ActionExclude = "exclude";
+export const ActionUnexclude = "unexclude";
 export interface ActionRequest {
   Action: string;
   DryRun: boolean;

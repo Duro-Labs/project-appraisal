@@ -104,3 +104,16 @@ func TestActionsRejectsBadRequests(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestCapabilitiesAreServedAndCarriedByItemDetail(t *testing.T) {
+	s, _, item, _ := envServer(t)
+	for _, path := range []string{"/api/capabilities", "/api/items/" + itoa(item)} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "127.0.0.1:7790"
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, r)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"Setting":"skillOverrides"`) || !strings.Contains(rec.Body.String(), "Codex ignores skills.config") {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}

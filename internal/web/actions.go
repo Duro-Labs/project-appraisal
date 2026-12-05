@@ -43,3 +43,7 @@ func (s *Server) backups(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, runs)
 }
+
+func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.Env.Capabilities())
+}

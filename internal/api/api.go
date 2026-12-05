@@ -126,6 +126,13 @@ type ItemDetail struct {
 	Source, SourceState string
 	SourceError         string
 	SourceVersionID     int64
+	Capabilities        []Capability
+}
+
+type Capability struct {
+	Tool, Kind, Scope, Op string
+	Supported             bool
+	Setting, Reason       string
 }
 
 type DiffRow struct {
@@ -157,6 +164,8 @@ const (
 	ActionSetSource        = "set_source"
 	ActionFollowSource     = "follow_source"
 	ActionUpdateFromSource = "update_from_source"
+	ActionExclude          = "exclude"
+	ActionUnexclude        = "unexclude"
 )
 
 type ActionRequest struct {

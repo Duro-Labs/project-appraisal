@@ -157,6 +157,7 @@ func (e *Env) Item(id int64) (api.ItemDetail, error) {
 	if err != nil {
 		return detail, err
 	}
+	detail.Capabilities = kindCapabilities(info.Kind)
 	src, err := e.sourceStatus(info)
 	if err != nil {
 		return detail, err
