@@ -58,3 +58,17 @@ func TestPluginActivationIsClaudeOnly(t *testing.T) {
 		t.Fatalf("Codex skill reason %q", c.Reason)
 	}
 }
+
+func TestHermesTakesSkillsOnly(t *testing.T) {
+	for _, scope := range capabilityScopes {
+		for _, kind := range capabilityKinds {
+			c := capability("Hermes", kind, scope, "activate")
+			if c.Supported != (kind == "skill") {
+				t.Fatalf("%+v", c)
+			}
+		}
+	}
+	if c := capability("Hermes", "skill", "project", "exclude"); c.Supported || c.Reason != reasonHermes {
+		t.Fatalf("Hermes exclusion %+v", c)
+	}
+}
