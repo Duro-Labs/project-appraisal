@@ -125,7 +125,7 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		srv := &web.Server{Store: st, Threshold: *threshold, Catalog: cat, Env: env}
+		srv := &web.Server{Store: st, Threshold: *threshold, Catalog: cat, Env: env, TagsFile: tagsPath(home)}
 		fmt.Printf("http://%s\n", *addr)
 		if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 			fatal(err)

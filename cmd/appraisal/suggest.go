@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"appraisal/internal/api"
-	"appraisal/internal/catalog"
 	"appraisal/internal/environment"
 	"appraisal/internal/suggest"
 )
@@ -65,7 +63,7 @@ func suggestFor(e *environment.Env, o suggestOptions, w io.Writer) error {
 	}
 	facts = suggest.Normalize(facts)
 	wsID, wsErr := workspaceFor(e, folder)
-	items, err := suggestItems(e, wsID)
+	items, err := e.SuggestItems(wsID)
 	if err != nil {
 		return err
 	}
@@ -162,57 +160,4 @@ func suggestFor(e *environment.Env, o suggestOptions, w io.Writer) error {
 		}
 	}
 	return nil
-}
-
-func suggestItems(e *environment.Env, wsID int64) ([]suggest.Item, error) {
-	placed := map[int64]bool{}
-	global, err := e.Catalog.GlobalWorkspace()
-	if err != nil {
-		return nil, err
-	}
-	rows, err := e.WorkspaceItems(global)
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range rows {
-		if r.State != "active" || r.PlacementID == 0 {
-			continue
-		}
-		if wsID != 0 {
-			x, err := e.Catalog.Exclusion(r.ItemID, wsID)
-			if err != nil && !errors.Is(err, catalog.ErrNotFound) {
-				return nil, err
-			}
-			if x.State == "active" {
-				continue
-			}
-		}
-		placed[r.ItemID] = true
-	}
-	if wsID != 0 {
-		rows, err := e.WorkspaceItems(wsID)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rows {
-			if r.State == "active" && r.PlacementID != 0 {
-				placed[r.ItemID] = true
-			}
-		}
-	}
-	var out []suggest.Item
-	for _, kind := range []string{"skill", "rule"} {
-		list, err := e.Catalog.Items(catalog.ItemFilter{Kind: kind})
-		if err != nil {
-			return nil, err
-		}
-		for _, it := range list {
-			id := suggest.LegacyID(it.Kind, it.Key, it.Name)
-			if id == "" || (kind == "skill" && it.Key != "skill:"+it.Name) {
-				continue
-			}
-			out = append(out, suggest.Item{Kind: kind, Key: it.Key, ID: id, Description: it.Description, Placed: placed[it.ID]})
-		}
-	}
-	return out, nil
 }

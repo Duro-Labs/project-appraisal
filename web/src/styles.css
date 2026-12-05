@@ -66,5 +66,8 @@ pre{white-space:pre-wrap;background:var(--sel);padding:10px;border-radius:4px}
 .placement>h4,.placement>p,.placement>ul,.activate>h3,.activate>fieldset{flex-basis:100%;margin:4px 0}
 .workspace-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .workspace-header h2{margin:0}
+.suggest-group{border:1px solid var(--line);border-radius:4px;margin:8px 0}
+.suggest-group label{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;padding:3px 0}
+.suggest-group small{flex-basis:100%;margin-left:22px;color:var(--muted)}
 .catalog-layout{display:grid;grid-template-columns:minmax(280px,34%) minmax(0,1fr);min-height:calc(100vh - 54px)}
 @media(max-width:700px){.catalog-layout{grid-template-columns:1fr}.catalog-layout .environment-items{border-right:0}}

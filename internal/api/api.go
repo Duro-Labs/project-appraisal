@@ -216,3 +216,17 @@ type BackupRun struct {
 	Finished                     bool
 	Paths                        []BackupPath
 }
+
+type Suggestions struct {
+	Folder   string
+	Facts    []string
+	Untagged int
+	Picks    []SuggestPick
+}
+
+type SuggestPick struct {
+	ItemID                         int64
+	Kind, Name, Description, Group string
+	Tools                          []string
+	Extra, Placed                  bool
+}

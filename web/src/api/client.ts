@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ActionRequest, ActionResult, BackupRun, CatalogItem, Decision, Diff, Groups, ItemDetail, SessionDetail, Source, Workspace, WorkspaceItem } from './types';
+import type { ActionRequest, ActionResult, BackupRun, CatalogItem, Decision, Diff, Groups, ItemDetail, SessionDetail, Source, Suggestions, Workspace, WorkspaceItem } from './types';
 
 export type CatalogQuery = { kind: string; tool: string; origin: number };
 
@@ -9,6 +9,7 @@ export interface ApiClient {
   decide(list: Decision[]): Promise<Groups>;
   workspaces(): Promise<Workspace[]>;
   workspaceItems(id: number): Promise<WorkspaceItem[]>;
+  suggestions(id: number): Promise<Suggestions>;
   catalogItems(query: CatalogQuery): Promise<CatalogItem[]>;
   sources(): Promise<Source[]>;
   item(id: number): Promise<ItemDetail>;
@@ -41,6 +42,7 @@ export const http: ApiClient = {
   },
   workspaces: () => read<Workspace[]>('/api/workspaces'),
   workspaceItems: (id) => read<WorkspaceItem[]>(`/api/workspaces/${id}/items`),
+  suggestions: (id) => read<Suggestions>(`/api/workspaces/${id}/suggestions`),
   catalogItems: (query) => {
     const params = new URLSearchParams({ kind: query.kind, tool: query.tool, origin: String(query.origin) });
     return read<CatalogItem[]>(`/api/catalog/items?${params}`);

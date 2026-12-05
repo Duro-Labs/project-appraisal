@@ -59,13 +59,16 @@ func newEnv(st *store.Store, dataDir string, homes locations.Homes, host, tableP
 	}, nil
 }
 
+func tagsPath(home string) string {
+	return filepath.Join(envOr("XDG_CONFIG_HOME", filepath.Join(home, ".config")), "project-appraisal", "tags.tsv")
+}
+
 func envMain(args []string, home, dataHome string) error {
 	host, err := os.Hostname()
 	if err != nil {
 		return err
 	}
-	tags := filepath.Join(envOr("XDG_CONFIG_HOME", filepath.Join(home, ".config")), "project-appraisal", "tags.tsv")
-	return runEnv(args, envEnv{Home: home, DataDir: filepath.Join(dataHome, "project-appraisal"), Host: host, Homes: homesFor(home), Out: os.Stdout, Ask: askHaiku, TagsFile: tags})
+	return runEnv(args, envEnv{Home: home, DataDir: filepath.Join(dataHome, "project-appraisal"), Host: host, Homes: homesFor(home), Out: os.Stdout, Ask: askHaiku, TagsFile: tagsPath(home)})
 }
 
 func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
