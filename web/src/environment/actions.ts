@@ -6,7 +6,7 @@ export const opLabels: Record<string, string> = {
   restore: 'restore', copy_in: 'replace link with a copy',
   config: 'write config', claim_entry: 'claim hook entry', insert_entry: 'add hook entry', remove_entry: 'remove hook entry',
   replace_entry: 'replace hook entry', adopt_entry: 'record hook entry',
-  insert_setting: 'add setting', remove_setting: 'remove setting', claim_setting: 'claim setting', replace_setting: 'replace setting', adopt_setting: 'record setting',
+  insert_setting: 'add setting', remove_setting: 'remove setting', claim_setting: 'claim setting', replace_setting: 'replace setting', adopt_setting: 'record setting', claim_block: 'claim rule', adopt_block: 'record rule block',
   memory_file: 'write memory file', memory_index: 'edit memory index', claim_memory: 'claim memory', claim_line: 'claim index line',
   adopt_memory: 'record memory', adopt_line: 'record index line',
   set_source: 'set edit location', clear_source: 'clear edit location', follow_source: 'follow edit location', use_version: 'use version',

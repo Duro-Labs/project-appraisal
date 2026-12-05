@@ -33,7 +33,7 @@ export function ItemPanel({ itemId, workspaces, onChanged }: { itemId: number; w
   if (!detail) return <p className="muted">Loading item…</p>;
   return <article className="item-panel"><h2>{detail.Item.Name}</h2>{detail.Item.Description && <p>{detail.Item.Description}</p>}<p className="muted">{detail.Item.Tools.join(' + ')}</p>{error && <p role="alert">{error}</p>}
     {pending && <ActionDialog request={pending} onClose={closeDialog} />}
-    {['skill', 'hook', 'plugin', 'memory'].includes(detail.Item.Kind)
+    {['skill', 'hook', 'plugin', 'memory', 'rule'].includes(detail.Item.Kind)
       ? <SkillActions detail={detail} workspaces={workspaces} onAction={setPending} />
       : <p className="muted">Actions for {detail.Item.Kind}s arrive in a later phase.</p>}
     <ExclusionSection detail={detail} workspaces={workspaces} onAction={setPending} />
@@ -57,9 +57,9 @@ function SkillActions({ detail, workspaces, onAction }: { detail: ItemDetail; wo
   useEffect(() => setSource(detail.Source), [ItemID, detail.Source]);
   const unsupported = (detail.Capabilities ?? []).filter(c => c.Op === 'activate' && c.Scope === 'global' && !c.Supported && !detail.Item.Tools.includes(c.Tool) && detail.Item.Kind === 'plugin');
   const memory = detail.Item.Kind === 'memory';
-  const projectable = detail.Item.Kind === 'skill' || detail.Item.Kind === 'plugin' || memory;
+  const projectable = ['skill', 'plugin', 'rule'].includes(detail.Item.Kind) || memory;
   return <>
-    {!memory && detail.Item.Kind !== 'plugin' && <section className="edit-location"><label>{detail.Item.Kind === 'hook' ? 'Edit location (script)' : 'Edit location'}<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
+    {!memory && detail.Item.Kind !== 'plugin' && <section className="edit-location"><label>{detail.Item.Kind === 'hook' ? 'Edit location (script)' : detail.Item.Kind === 'rule' ? 'Edit location (file or file#section)' : 'Edit location'}<input type="text" value={source} onChange={e => setSource(e.target.value)} /></label>
       <button onClick={() => onAction(request('set_source', { ItemID, Path: source }))}>Set edit location</button>
       {detail.Source && <button onClick={() => onAction(request('set_source', { ItemID, Path: '' }))}>Clear</button>}
       {detail.Source && (detail.SourceState === 'unreadable'

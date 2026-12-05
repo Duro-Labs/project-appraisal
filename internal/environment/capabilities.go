@@ -11,9 +11,6 @@ var (
 	capabilityOps    = []string{"activate", "exclude"}
 )
 
-// ruleExcludeByFile turns on Claude rule exclusion once each Global rule owns its own file.
-var ruleExcludeByFile = false
-
 const (
 	reasonPerProject   = "exclusion is per project"
 	reasonCodexSkills  = "Codex ignores skills.config in a project's .codex/config.toml (probed with codex-cli 0.173)"
@@ -21,7 +18,6 @@ const (
 	reasonClaudeHooks  = "Claude can only turn off all hooks in a folder"
 	reasonNoGlobalMem  = "memories have no Global scope"
 	reasonPlugins      = "plugins for Codex and Cursor are not managed"
-	reasonRuleLayout   = "rule layout pending: Claude can only exclude whole rule files"
 	reasonRulesLater   = "rule projection comes in phase 4c"
 	reasonMemoryLater  = "memory projection comes in phase 4d"
 	reasonProjectHooks = "project hook placements come in a later phase"
@@ -53,10 +49,8 @@ func capability(tool, kind, scope, op string) api.Capability {
 			return supported("enabledPlugins")
 		case kind == "skill":
 			return supported("skillOverrides")
-		case kind == "rule" && ruleExcludeByFile:
-			return supported("claudeMdExcludes")
 		case kind == "rule":
-			return unsupported(reasonRuleLayout)
+			return supported("claudeMdExcludes")
 		}
 	}
 	switch kind {

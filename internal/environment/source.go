@@ -42,11 +42,14 @@ func (e *Env) sourceStatus(item catalog.ItemInfo) (sourceRead, error) {
 		return out, err
 	}
 	read := readSourceRoot
-	if item.Kind == "hook" {
+	switch item.Kind {
+	case "hook":
 		read = readHookSource
+	case "rule":
+		read = readRuleSource
 	}
 	files, notes, err := read(path, previous)
-	if errors.Is(err, errSkillGone) || errors.Is(err, errHookGone) || errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, errSkillGone) || errors.Is(err, errHookGone) || errors.Is(err, errSectionGone) || errors.Is(err, fs.ErrNotExist) {
 		out.State = "missing"
 		return out, nil
 	}
@@ -147,6 +150,10 @@ func (e *Env) CatalogItems(filter catalog.ItemFilter) ([]api.CatalogItem, error)
 }
 
 func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
+	return e.updateSources(dryRun, "")
+}
+
+func (e *Env) updateSources(dryRun bool, kind string) ([]SourceUpdate, error) {
 	type pending struct {
 		item, workspace string
 		req             api.ActionRequest
@@ -168,6 +175,9 @@ func (e *Env) UpdateSources(dryRun bool) ([]SourceUpdate, error) {
 			item, err := e.Catalog.ItemInfo(p.ItemID)
 			if err != nil {
 				return err
+			}
+			if kind != "" && item.Kind != kind {
+				continue
 			}
 			src, ok := sources[item.ID]
 			if !ok {
@@ -229,9 +239,12 @@ func (e *Env) SetSource(req api.ActionRequest) (api.ActionResult, error) {
 		return api.ActionResult{}, err
 	}
 	res := newResult(req)
-	if item.Kind != "skill" && item.Kind != "hook" {
+	if item.Kind != "skill" && item.Kind != "hook" && item.Kind != "rule" {
 		res.Refused = "edit locations for " + item.Kind + " items come in a later phase"
 		return res, nil
+	}
+	if item.Kind == "rule" && req.Path != "" {
+		return e.setRuleSource(req, item, res)
 	}
 	path := req.Path
 	if path == "" {
@@ -353,7 +366,7 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 	case src.State == "":
 		return e.refuse(req, item.Name+" has no edit location")
 	case src.State == "missing":
-		if item.Kind == "hook" {
+		if item.Kind == "hook" || item.Kind == "rule" {
 			return e.refuse(req, "edit location "+src.Path+" is missing")
 		}
 		return e.refuse(req, "edit location "+src.Path+" has no SKILL.md")
@@ -376,6 +389,8 @@ func (e *Env) UpdateFromSource(req api.ActionRequest) (api.ActionResult, error) 
 	} else {
 		if item.Kind == "hook" {
 			pl, err = e.hookSourcePlan(req.Action, item, ws, p, src)
+		} else if item.Kind == "rule" {
+			pl, err = e.placementPlan(req.Action, item, ws, p, true, options{files: src.Files})
 		} else {
 			pl, err = e.project(req.Action, item, ws, p, true, options{files: src.Files})
 		}

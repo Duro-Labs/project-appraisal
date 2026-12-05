@@ -23,6 +23,7 @@ var testTable = locations.Table{Locations: []locations.Location{
 	{ID: "p-claude", Kind: "skill", Scope: "project", Dir: "{ws}/.claude/skills", Tools: []string{"Claude", "Cursor"}, Confirmed: true},
 	{ID: "p-agents", Kind: "skill", Scope: "project", Dir: "{ws}/.agents/skills", Tools: []string{"Codex"}, Confirmed: true},
 	{ID: "p-cursor", Kind: "skill", Scope: "project", Dir: "{ws}/.cursor/skills", Tools: []string{"Cursor"}, Confirmed: true},
+	{ID: "p-cursor-rule", Kind: "rule", Scope: "project", Dir: "{ws}/.cursor/rules", Tools: []string{"Cursor"}, Confirmed: true},
 }}
 
 type fixture struct {

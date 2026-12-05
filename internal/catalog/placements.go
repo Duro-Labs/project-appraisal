@@ -80,6 +80,7 @@ type PlacementChange struct {
 	Entries     []ConfigEntry
 	Settings    []SettingEntry
 	MemoryLines []MemoryLine
+	Blocks      []RuleBlock
 }
 
 type Snapshot struct {
@@ -90,6 +91,7 @@ type Snapshot struct {
 	Excludes          []ExcludeRow
 	Takeovers         []Takeover
 	Entries           []ConfigEntry      `json:",omitempty"`
+	Blocks            []RuleBlock        `json:",omitempty"`
 	MemoryLines       []MemoryLine       `json:",omitempty"`
 	SourceIDs         []int64            `json:",omitempty"`
 	Exclusions        []Exclusion        `json:",omitempty"`
@@ -229,6 +231,17 @@ func (c *Catalog) SavePlacement(ch PlacementChange) (int64, error) {
 			}
 		}
 	}
+	if ch.Blocks != nil {
+		if _, err := tx.Exec(`DELETE FROM catalog_rule_blocks WHERE placement_id=?`, id); err != nil {
+			return 0, err
+		}
+		for _, b := range ch.Blocks {
+			b.PlacementID = id
+			if err := insertRuleBlock(tx, b); err != nil {
+				return 0, err
+			}
+		}
+	}
 	if ch.Settings != nil {
 		if _, err := tx.Exec(`DELETE FROM catalog_setting_entries WHERE placement_id=?`, id); err != nil {
 			return 0, err
@@ -356,6 +369,24 @@ func (c *Catalog) ExcludePatterns(gitCommon string) ([]string, error) {
 	return out, rows.Err()
 }
 
+func (c *Catalog) ExcludePatternsExcept(gitCommon string, placementID int64) ([]string, error) {
+	rows, err := c.db.Query(`SELECT pattern FROM catalog_excludes WHERE git_common=?1 AND placement_id<>?2
+		UNION SELECT pattern FROM catalog_exclusion_excludes WHERE git_common=?1 ORDER BY pattern`, gitCommon, placementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var pattern string
+		if err := rows.Scan(&pattern); err != nil {
+			return nil, err
+		}
+		out = append(out, pattern)
+	}
+	return out, rows.Err()
+}
+
 func (c *Catalog) Excludes(placementID int64) ([]Exclude, error) {
 	rows, err := c.db.Query(`SELECT git_common, pattern FROM catalog_excludes WHERE placement_id=? ORDER BY git_common, pattern`, placementID)
 	if err != nil {
@@ -428,6 +459,15 @@ func (c *Catalog) SnapshotPlacements(keys []PlacementKey, workspaces []int64) (S
 			return Snapshot{}, err
 		}
 		s.Entries = append(s.Entries, entries...)
+		blockRows, err := tx.Query(`SELECT `+ruleBlockColumns+` FROM catalog_rule_blocks WHERE placement_id=? ORDER BY id`, p.ID)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		blocks, err := scanRuleBlocks(blockRows)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		s.Blocks = append(s.Blocks, blocks...)
 		settings, err := snapshotSettings(tx, "placement_id", p.ID)
 		if err != nil {
 			return Snapshot{}, err
@@ -534,7 +574,7 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 		if err != nil {
 			return err
 		}
-		for _, stmt := range []string{`DELETE FROM catalog_setting_entries WHERE placement_id=?`, `DELETE FROM catalog_config_entries WHERE placement_id=?`, `DELETE FROM catalog_memory_lines WHERE placement_id=?`, `DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
+		for _, stmt := range []string{`DELETE FROM catalog_setting_entries WHERE placement_id=?`, `DELETE FROM catalog_config_entries WHERE placement_id=?`, `DELETE FROM catalog_rule_blocks WHERE placement_id=?`, `DELETE FROM catalog_memory_lines WHERE placement_id=?`, `DELETE FROM catalog_excludes WHERE placement_id=?`, `DELETE FROM catalog_projections WHERE placement_id=?`, `DELETE FROM catalog_placements WHERE id=?`} {
 			if _, err := tx.Exec(stmt, id); err != nil {
 				return err
 			}
@@ -557,6 +597,11 @@ func (c *Catalog) RestoreSnapshot(s Snapshot) error {
 	}
 	for _, entry := range s.Entries {
 		if err := insertConfigEntry(tx, entry); err != nil {
+			return err
+		}
+	}
+	for _, b := range s.Blocks {
+		if err := insertRuleBlock(tx, b); err != nil {
 			return err
 		}
 	}

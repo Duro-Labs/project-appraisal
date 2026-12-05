@@ -32,11 +32,16 @@ test('placement and activation buttons send the matching requests', async () => 
   expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'add_to_project', ItemID: 7, WorkspaceID: 2, Tools: ['Claude', 'Cursor'] }));
 });
 
-test('kinds without projection say so', async () => {
-  const api = { ...stubApi, item: vi.fn().mockResolvedValue({ ...detail('rule'), Placements: [] }) };
+test('rules take a section edit location and can be added to a project', async () => {
+  const action = vi.fn().mockResolvedValue(dryRun);
+  const api = { ...stubApi, item: vi.fn().mockResolvedValue({ ...detail('rule'), Placements: [] }), action };
   render(<ApiContext.Provider value={api}><ItemPanel itemId={7} workspaces={workspaces} onChanged={() => {}} /></ApiContext.Provider>);
-  expect(await screen.findByText('Actions for rules arrive in a later phase.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Make global' })).toBeNull();
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Edit location (file or file#section)' }), '/fixture/RULES.md#testing');
+  await userEvent.click(screen.getByRole('button', { name: 'Set edit location' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'set_source', Path: '/fixture/RULES.md#testing' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add to project' }));
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ Action: 'add_to_project', ItemID: 7, WorkspaceID: 2 }));
 });
 
 test('skills can set an edit location', async () => {

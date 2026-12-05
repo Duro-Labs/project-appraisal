@@ -186,7 +186,7 @@ func TestProjectionRefusals(t *testing.T) {
 	cases := map[string]func(f *fixture) (api.ActionRequest, string){
 		"rule": func(f *fixture) (api.ActionRequest, string) {
 			ref, _ := f.c.PutVersion(catalog.NewVersion{Key: "rule:CLAUDE.md", Kind: "rule", Name: "CLAUDE.md", Tools: []string{"Claude"}, Files: []catalog.File{{Path: "CLAUDE.md", Content: []byte("x")}}, Origin: catalog.Origin{SourceID: f.src, Path: "/x"}})
-			return api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID}, "only skills"
+			return api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: ref.ItemID}, "this is the file the catalog writes"
 		},
 		"tool": func(f *fixture) (api.ActionRequest, string) {
 			ref := f.skill("release-notes", releaseNotesFiles()...)

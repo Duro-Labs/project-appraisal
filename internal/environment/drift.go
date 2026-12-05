@@ -42,6 +42,15 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 	if item.Kind == "memory" {
 		return e.memoryDrift(p)
 	}
+	if item.Kind == "rule" {
+		blocks, err := e.Catalog.RuleBlocks(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(blocks) > 0 {
+			return e.ruleDrift(blocks), nil
+		}
+	}
 	rows, err := e.Catalog.Projections(p.ID)
 	if err != nil {
 		return nil, err
@@ -106,7 +115,11 @@ func (e *Env) Drift(placementID int64) ([]api.DriftFile, error) {
 	if ws.Global {
 		scope = "global"
 	}
-	choice, err := e.Table.Choose("skill", scope, p.Tools)
+	kind := "skill"
+	if item.Kind == "rule" {
+		kind = "rule"
+	}
+	choice, err := e.Table.Choose(kind, scope, p.Tools)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +219,15 @@ func (e *Env) RevertDrift(req api.ActionRequest) (api.ActionResult, error) {
 	}
 	if item.Kind == "memory" {
 		return e.revertMemoryDrift(req, item, ws, p)
+	}
+	if item.Kind == "rule" {
+		blocks, err := e.Catalog.RuleBlocks(p.ID)
+		if err != nil {
+			return api.ActionResult{}, err
+		}
+		if len(blocks) > 0 {
+			return e.revertRuleDrift(req, item, p, blocks)
+		}
 	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {
@@ -336,6 +358,15 @@ func (e *Env) AdoptDrift(req api.ActionRequest) (api.ActionResult, error) {
 	}
 	if item.Kind == "memory" {
 		return e.adoptMemoryDrift(req, item, ws, p)
+	}
+	if item.Kind == "rule" {
+		blocks, err := e.Catalog.RuleBlocks(p.ID)
+		if err != nil {
+			return api.ActionResult{}, err
+		}
+		if len(blocks) > 0 {
+			return e.adoptRuleDrift(req, item, ws, p, blocks)
+		}
 	}
 	drift, err := e.Drift(p.ID)
 	if err != nil {

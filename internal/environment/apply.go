@@ -14,6 +14,15 @@ import (
 )
 
 func (e *Env) apply(p *plan, req api.ActionRequest, res api.ActionResult) (api.ActionResult, error) {
+	unlock, err := e.lockActions()
+	if errors.Is(err, errActionRunning) {
+		res.Refused = err.Error()
+		return res, nil
+	}
+	if err != nil {
+		return api.ActionResult{}, err
+	}
+	defer unlock()
 	if e.beforeApply != nil {
 		if err := e.beforeApply(); err != nil {
 			return api.ActionResult{}, err
@@ -195,7 +204,7 @@ func execute(o op) (string, error) {
 		return "", os.RemoveAll(o.Path)
 	case "exclude":
 		return "", envfs.SetBlock(o.Path, o.Lines)
-	case "save_version", "use_version", "claim_entry", "insert_entry", "remove_entry", "replace_entry", "adopt_entry", "set_source",
+	case "save_version", "use_version", "claim_entry", "insert_entry", "remove_entry", "replace_entry", "adopt_entry", "adopt_block", "claim_block", "set_source",
 		"claim_setting", "insert_setting", "remove_setting", "replace_setting", "adopt_setting":
 		return "", nil
 	case "copy_in":

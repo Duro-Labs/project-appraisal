@@ -2,6 +2,10 @@ package ingest
 
 import (
 	"errors"
+	"path/filepath"
+
+	"appraisal/internal/catalog"
+	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 	"slices"
 	"strings"
 	"testing"
@@ -73,5 +77,45 @@ func TestDescribeAndSections(t *testing.T) {
 	}
 	if string(joined) != body {
 		t.Fatal("section split lost bytes")
+	}
+}
+
+func TestRuleKeysMatchIngest(t *testing.T) {
+	root := t.TempDir()
+	shared := filepath.Join(root, ".agents")
+	rules := "<!-- fixture preamble -->\n\n# House rules\nUse tabs.\n\n# Commit style\nShort subjects.\n"
+	writeFixture(t, filepath.Join(shared, "RULES.md"), rules, 0o644)
+	writeFixture(t, filepath.Join(shared, "runtime", "codex.md"), "# Codex notes\nRun the linter.\n", 0o644)
+	c := testCatalog(t)
+	if _, err := Scan(c, LocalConfig{Scan: scan.Config{SharedHome: shared}, Host: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name, body string, wantKeys []string) {
+		t.Helper()
+		keys := RuleKeys(name, []byte(body), 0o644)
+		var got []string
+		for i, k := range keys {
+			got = append(got, k.Key)
+			if k.Index != i {
+				t.Fatalf("%s index=%d want %d", k.Key, k.Index, i)
+			}
+			item, err := c.ItemByKey(k.Key)
+			if err != nil {
+				t.Fatalf("%s: %v", k.Key, err)
+			}
+			latest, _ := c.LatestVersion(item.ID)
+			files, _ := c.VersionFiles(latest)
+			if catalog.Digest(files) != catalog.Digest([]catalog.File{k.File}) || item.Name != k.Name {
+				t.Fatalf("%s: catalog %+v vs RuleKeys %+v", k.Key, files, k.File)
+			}
+		}
+		if !slices.Equal(got, wantKeys) {
+			t.Fatalf("keys=%v want %v", got, wantKeys)
+		}
+	}
+	check("RULES.md", rules, []string{"rule:RULES.md#house-rules", "rule:RULES.md#commit-style"})
+	check("runtime/codex.md", "# Codex notes\nRun the linter.\n", []string{"rule:runtime/codex.md"})
+	if keys := RuleKeys("RULES.md", []byte("no headings\n"), 0o644); len(keys) != 1 || keys[0].Key != "rule:RULES.md" {
+		t.Fatalf("unsectioned RULES.md keys=%+v", keys)
 	}
 }

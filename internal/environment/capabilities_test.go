@@ -37,17 +37,11 @@ func supportedCells(ops ...string) []string {
 func TestSupportedExclusionsMatchTheProbes(t *testing.T) {
 	want := []string{
 		"exclude Claude plugin project enabledPlugins",
+		"exclude Claude rule project claudeMdExcludes",
 		"exclude Claude skill project skillOverrides",
 	}
 	if got := supportedCells("exclude"); !slices.Equal(got, want) {
 		t.Fatalf("supported exclusions\n%v\nwant\n%v", got, want)
-	}
-	ruleExcludeByFile = true
-	t.Cleanup(func() { ruleExcludeByFile = false })
-	want = append(want, "exclude Claude rule project claudeMdExcludes")
-	slices.Sort(want)
-	if got := supportedCells("exclude"); !slices.Equal(got, want) {
-		t.Fatalf("with rule files\n%v\nwant\n%v", got, want)
 	}
 }
 

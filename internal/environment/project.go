@@ -23,6 +23,7 @@ type root struct {
 	workspace string
 	gitCommon string
 	pattern   string
+	file      bool
 }
 
 type entry struct {
@@ -174,12 +175,13 @@ func (e *Env) project(action string, item catalog.ItemInfo, ws catalog.Workspace
 
 func (pr *projector) roots(item catalog.ItemInfo, ws catalog.WorkspaceInfo) ([]*root, error) {
 	e, p := pr.e, pr.placement
-	if item.Kind != "skill" {
+	fileRule := item.Kind == "rule" && strings.HasSuffix(item.Name, ".mdc")
+	if item.Kind != "skill" && !fileRule {
 		pr.refuse("only skills are projected in this phase")
 		return nil, nil
 	}
 	if !validName(item.Name) {
-		pr.refuse("skill name %q cannot be used as a folder name", item.Name)
+		pr.refuse("item name %q cannot be used as a target name", item.Name)
 		return nil, nil
 	}
 	for _, tool := range p.Tools {
@@ -197,6 +199,10 @@ func (pr *projector) roots(item catalog.ItemInfo, ws catalog.WorkspaceInfo) ([]*
 		if err != nil {
 			return nil, err
 		}
+	}
+	if fileRule && (len(files) != 1 || files[0].Path != item.Name) {
+		pr.refuse("%s must have one file named %s", item.Name, item.Name)
+		return nil, nil
 	}
 	var absent, redacted, outside []string
 	for _, f := range files {
@@ -225,7 +231,11 @@ func (pr *projector) roots(item catalog.ItemInfo, ws catalog.WorkspaceInfo) ([]*
 	if ws.Global {
 		scope = "global"
 	}
-	choice, err := e.Table.Choose("skill", scope, p.Tools)
+	kind := "skill"
+	if fileRule {
+		kind = "rule"
+	}
+	choice, err := e.Table.Choose(kind, scope, p.Tools)
 	if err != nil {
 		pr.refuse("%s", err.Error())
 		return nil, nil
@@ -254,7 +264,7 @@ func (pr *projector) roots(item catalog.ItemInfo, ws catalog.WorkspaceInfo) ([]*
 				pr.refuse("%s is still a git set repo; dissolve the sets first", dir)
 				continue
 			}
-			roots = append(roots, &root{loc: loc, base: home, dir: filepath.Join(dir, item.Name)})
+			roots = append(roots, &root{loc: loc, base: home, dir: filepath.Join(dir, item.Name), file: fileRule})
 		}
 	} else {
 		for _, path := range slices.Sorted(slices.Values(ws.Paths)) {
@@ -263,13 +273,17 @@ func (pr *projector) roots(item catalog.ItemInfo, ws catalog.WorkspaceInfo) ([]*
 				continue
 			}
 			for _, loc := range choice.Locations {
-				roots = append(roots, &root{loc: loc, base: path, workspace: path, dir: filepath.Join(loc.Resolve(e.Homes, path), item.Name)})
+				roots = append(roots, &root{loc: loc, base: path, workspace: path, dir: filepath.Join(loc.Resolve(e.Homes, path), item.Name), file: fileRule})
 			}
 		}
 	}
 	for _, r := range roots {
 		for _, f := range files {
-			d := &entry{path: filepath.Join(r.dir, filepath.FromSlash(f.Path)), typ: "file", file: f, root: r}
+			target := filepath.Join(r.dir, filepath.FromSlash(f.Path))
+			if r.file {
+				target = r.dir
+			}
+			d := &entry{path: target, typ: "file", file: f, root: r}
 			if f.Link != "" {
 				d.typ = "link"
 			}
@@ -307,7 +321,11 @@ func (pr *projector) walk(base, dir string, visit func(d string, info fs.FileInf
 
 func (pr *projector) desire(roots []*root) error {
 	for _, r := range roots {
-		if err := pr.walk(r.base, r.dir, func(string, fs.FileInfo) {}); err != nil {
+		path := r.dir
+		if r.file {
+			path = filepath.Dir(path)
+		}
+		if err := pr.walk(r.base, path, func(string, fs.FileInfo) {}); err != nil {
 			return err
 		}
 	}
@@ -430,6 +448,9 @@ func (pr *projector) checkTracked(roots []*root) error {
 			continue
 		}
 		r.gitCommon, r.pattern = gitCommon, "/"+rel+"/"
+		if r.file {
+			r.pattern = "/" + rel
+		}
 	}
 	return nil
 }
@@ -560,16 +581,12 @@ func (pr *projector) excludes(roots []*root, current []catalog.Exclude) ([]catal
 	commons := slices.Concat(slices.Collect(maps.Keys(desired)), slices.Collect(maps.Keys(mine)))
 	slices.Sort(commons)
 	for _, gc := range slices.Compact(commons) {
-		all, err := pr.e.Catalog.ExcludePatterns(gc)
+		all, err := pr.e.Catalog.ExcludePatternsExcept(gc, pr.placement.ID)
 		if err != nil {
 			return nil, err
 		}
 		lines := []string{}
-		for _, pattern := range all {
-			if !slices.Contains(mine[gc], pattern) {
-				lines = append(lines, pattern)
-			}
-		}
+		lines = append(lines, all...)
 		lines = append(lines, desired[gc]...)
 		slices.Sort(lines)
 		lines = slices.Compact(lines)

@@ -141,7 +141,14 @@ func (e *Env) exclusionMember(sp *settingsPlanner, req api.ActionRequest, item c
 	}
 	x.Tools = req.Tools
 	if len(x.Tools) == 0 {
-		x.Tools = g.Tools
+		for _, tool := range g.Tools {
+			if capability(tool, item.Kind, "project", "exclude").Supported {
+				x.Tools = append(x.Tools, tool)
+			}
+		}
+		if len(x.Tools) == 0 {
+			x.Tools = g.Tools
+		}
 	}
 	var reasons []string
 	setting := ""
@@ -185,23 +192,25 @@ func (e *Env) exclusionMember(sp *settingsPlanner, req api.ActionRequest, item c
 	}, nil
 }
 
-// ruleFile is the one whole file a Global rule placement owns; Claude excludes files, not blocks.
+// ruleFile is the Claude rule file a Global rule placement owns on its own; Claude excludes files, not blocks.
 func (e *Env) ruleFile(g catalog.Placement) (string, string, error) {
-	rows, err := e.Catalog.Projections(g.ID)
+	rows, err := e.Catalog.RuleBlocks(g.ID)
 	if err != nil {
 		return "", "", err
 	}
 	var files []string
 	for _, r := range rows {
-		if r.Type == "file" && strings.HasPrefix(r.Path, e.Homes.Claude+string(filepath.Separator)) {
-			files = append(files, r.Path)
+		if r.Active && slices.Contains(r.Tools, "Claude") && strings.HasPrefix(r.Target, e.Homes.Claude+string(filepath.Separator)) {
+			files = append(files, r.Target)
 		}
 	}
-	if len(files) != 1 {
-		return "", "this rule does not own exactly one Claude rule file; Claude can only exclude whole files", nil
+	if len(files) != 1 || files[0] == filepath.Join(e.Homes.Claude, "CLAUDE.md") {
+		return "", "this rule does not own a Claude rule file of its own; Claude can only exclude whole files", nil
 	}
-	if slices.Contains([]string{filepath.Join(e.Homes.Claude, "CLAUDE.md")}, files[0]) {
-		return "", "this rule shares " + files[0] + " with other rules; Claude can only exclude whole files", nil
+	for _, r := range rows {
+		if r.Active && r.Target == files[0] && r.Created != "file" {
+			return "", files[0] + " holds more than this rule; Claude can only exclude whole files", nil
+		}
 	}
 	return files[0], "", nil
 }

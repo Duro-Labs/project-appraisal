@@ -59,6 +59,12 @@ func (e *Env) placementPlan(action string, item catalog.ItemInfo, ws catalog.Wor
 	if item.Kind == "memory" {
 		return e.projectMemory(action, item, ws, p, activate)
 	}
+	if item.Kind == "rule" {
+		if strings.HasSuffix(item.Name, ".mdc") && !ws.Global {
+			return e.project(action, item, ws, p, activate, opts)
+		}
+		return e.projectRule(action, item, ws, p, activate, opts)
+	}
 	return e.project(action, item, ws, p, activate, opts)
 }
 

@@ -36,11 +36,20 @@ Global hook placements manage individual entries in Claude's `settings.json` and
 
 The CLI equivalent is `appraisal env take-over global --kind hook` for a dry run, or `appraisal env take-over global --kind hook --apply` to write.
 
+## Rules
+
+Global rules live as marked blocks (`<!-- appraisal:item <key> -->` … `<!-- /appraisal:item -->`): one block per rule in Codex's `~/.codex/AGENTS.md`, and one file per rule in Claude's `~/.claude/rules/`, so a project can exclude a single rule from Claude. Project rules are blocks in each worktree's `CLAUDE.md` (Claude) or `AGENTS.md` (Codex, Cursor), and `.mdc` rules are files in `.cursor/rules/`. Text outside the markers is never touched, a tracked target is refused, and a target the catalog creates is added to `.git/info/exclude`.
+
+A rule's edit location is a file, or one section of a sectioned `RULES.md` written as `path#section`. `Take over rules` replaces the `rules-build` output: it needs `CLAUDE.md` to import only `RULES.md` and the Claude runtime note, and `AGENTS.md` to equal the generator's output; otherwise it refuses with nothing written. `appraisal env update-rules` follows whole section files: a new section becomes a Global rule for its siblings' tools, a deleted one is deactivated, and changed text is written into every block. Owned blocks drift as `changed`, `missing` or `unreadable`. Global Cursor rules and Codex execution-policy `.rules` files are not managed.
+
+    ./appraisal env take-over global --kind rule       # dry run; add --apply to write
+    ./appraisal env update-rules                       # dry run; add --apply to write
+
 ## Plugins and project exclusion
 
 Claude plugins are switched by members of `enabledPlugins`: Global placements own a member in `~/.claude/settings.json`, project placements one in each worktree's `.claude/settings.local.json`. Ownership is the exact member; every other byte of the file, including hook entries, is left as it is. Codex and Cursor plugins are not managed. `Take over plugins` claims each `true` member naming an installed catalog plugin in place, without writing; `false` members are listed and left alone. An owned member drifts as `missing`, `changed` or `unreadable`.
 
-An item active in Global can be excluded from one project with `Exclude from project`, for the tools whose capability the item panel shows as supported: a Claude plugin gets `"<plugin>": false` in `enabledPlugins`, a Claude skill `"<skill>": "off"` in `skillOverrides`. Both go into the project's `.claude/settings.local.json`; a tracked copy of that file is refused, and an untracked one is added to `.git/info/exclude`. Rules and memories are reported unsupported until their Global layout gives Claude a whole file to exclude. `Undo exclusion` removes what the exclusion added. The capability table is at `GET /api/capabilities`.
+An item active in Global can be excluded from one project with `Exclude from project`, for the tools whose capability the item panel shows as supported: a Claude plugin gets `"<plugin>": false` in `enabledPlugins`, a Claude skill `"<skill>": "off"` in `skillOverrides`, a Global Claude rule the path of its file in `claudeMdExcludes`. All three go into the project's `.claude/settings.local.json`; a tracked copy of that file is refused, and an untracked one is added to `.git/info/exclude`. Memories are reported unsupported. Without `--tools`, an exclusion covers the item's Global tools that have a switch. `Undo exclusion` removes what the exclusion added. The capability table is at `GET /api/capabilities`.
 
     ./appraisal env take-over global --kind plugin                    # dry run; add --apply to write
     ./appraisal env exclude plugin:NAME@MARKET /path/to/project      # dry run; add --apply to write

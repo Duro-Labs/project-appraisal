@@ -135,14 +135,14 @@ func TestChooseVersionPinsAndFollowSourceUnpins(t *testing.T) {
 
 func TestSetSourceRefusesOtherKinds(t *testing.T) {
 	f := newFixture(t)
-	ref, err := f.c.PutVersion(catalog.NewVersion{Key: "rule:AGENTS.md", Kind: "rule", Name: "AGENTS.md", Tools: []string{"Codex"},
-		Files: []catalog.File{{Path: "AGENTS.md", Mode: 0o644, Content: []byte("# rules\n")}}, Origin: catalog.Origin{SourceID: f.src, Path: "/fixture/AGENTS.md"}})
+	ref, err := f.c.PutVersion(catalog.NewVersion{Key: "memory:note.md", Kind: "memory", Name: "note.md", Tools: []string{"Claude"},
+		Files: []catalog.File{{Path: "note.md", Mode: 0o644, Content: []byte("# note\n")}}, Origin: catalog.Origin{SourceID: f.src, Path: "/fixture/note.md"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: "/fixture/rules", DryRun: true})
-	if err != nil || res.Refused != "edit locations for rule items come in a later phase" {
-		t.Fatalf("rule source: %+v %v", res, err)
+	res, err := f.env.SetSource(api.ActionRequest{Action: api.ActionSetSource, ItemID: ref.ItemID, Path: "/fixture/note.md", DryRun: true})
+	if err != nil || res.Refused != "edit locations for memory items come in a later phase" {
+		t.Fatalf("memory source: %+v %v", res, err)
 	}
 }
 

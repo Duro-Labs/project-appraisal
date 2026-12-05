@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -84,44 +85,47 @@ func TestExcludeSkillRefusesNameClashWithProjectSkill(t *testing.T) {
 	}
 }
 
-func (h *pluginHome) globalRule(name string, files ...string) int64 {
-	h.t.Helper()
-	ref, err := h.c.PutVersion(catalog.NewVersion{Key: "rule:" + name, Kind: "rule", Name: name, Tools: []string{"Claude"},
-		Files: []catalog.File{{Path: name + ".md", Mode: 0o644, Content: []byte("# " + name + "\n")}}, Origin: catalog.Origin{SourceID: h.src, Path: "/fixture/" + name}})
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	var projections []catalog.Projection
-	for _, f := range files {
-		projections = append(projections, catalog.Projection{Path: f, Root: h.homes.Claude, Location: "claude-rules", Type: "file", SHA: "x", Mode: 0o644})
-	}
-	if _, err := h.c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: h.global, State: "active", VersionID: ref.VersionID, Tools: []string{"Claude"}}, Projections: projections}); err != nil {
-		h.t.Fatal(err)
-	}
-	return ref.ItemID
-}
-
-func TestExcludeRuleWaitsForTheRuleLayout(t *testing.T) {
+func TestExcludeGlobalRuleByItsOwnClaudeFile(t *testing.T) {
 	h := newPluginHome(t)
-	ruleFile := filepath.Join(h.homes.Claude, "rules", "behavior.md")
-	item := h.globalRule("behavior", ruleFile)
+	refs := h.ingestRules("RULES.md", h.ruleFile(".agents/RULES.md", fixtureRules), "Claude", "Codex")
+	var item int64
+	for k, ref := range refs {
+		if strings.Contains(k, "house") {
+			item = ref.ItemID
+		}
+	}
+	h.ok(h.env.Activate(api.ActionRequest{Action: api.ActionMakeGlobal, ItemID: item, Tools: []string{"Claude", "Codex"}}))
+	ruleFile := filepath.Join(h.homes.Claude, "rules", "rules-house-rules.md")
 	repo, _ := repoWithWorktree(t)
 	ws := h.project(repo)
-	res, _ := h.env.Exclude(api.ActionRequest{Action: api.ActionExclude, ItemID: item, WorkspaceID: ws, DryRun: true})
-	if !strings.Contains(res.Refused, reasonRuleLayout) {
-		t.Fatalf("flag off: %q", res.Refused)
-	}
-	ruleExcludeByFile = true
-	t.Cleanup(func() { ruleExcludeByFile = false })
-	h.ok(h.env.Exclude(api.ActionRequest{Action: api.ActionExclude, ItemID: item, WorkspaceID: ws}))
+	res := h.ok(h.env.Exclude(api.ActionRequest{Action: api.ActionExclude, ItemID: item, WorkspaceID: ws}))
 	if got := read(t, local(repo)); got != "{\n  \"claudeMdExcludes\": [\n    \""+ruleFile+"\"\n  ]\n}\n" {
 		t.Fatalf("%s", got)
 	}
+	x, _ := h.c.Exclusion(item, ws)
+	if !slices.Equal(x.Tools, []string{"Claude"}) || res.Refused != "" {
+		t.Fatalf("exclusion tools %v refused %q", x.Tools, res.Refused)
+	}
 	h.ok(h.env.Unexclude(api.ActionRequest{Action: api.ActionUnexclude, ItemID: item, WorkspaceID: ws}))
-	shared := h.globalRule("other", filepath.Join(h.homes.Claude, "CLAUDE.md"))
-	res, _ = h.env.Exclude(api.ActionRequest{Action: api.ActionExclude, ItemID: shared, WorkspaceID: ws, DryRun: true})
+	if exists(local(repo)) {
+		t.Fatal("unexclude left the local settings file")
+	}
+}
+
+func TestExcludeRuleRefusesASharedFile(t *testing.T) {
+	h := newPluginHome(t)
+	ref, err := h.c.PutVersion(catalog.NewVersion{Key: "rule:CLAUDE.md", Kind: "rule", Name: "CLAUDE.md", Tools: []string{"Claude"},
+		Files: []catalog.File{{Path: "CLAUDE.md", Mode: 0o644, Content: []byte("# shared\n")}}, Origin: catalog.Origin{SourceID: h.src, Path: "/fixture/CLAUDE.md"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SavePlacement(catalog.PlacementChange{Placement: catalog.Placement{ItemID: ref.ItemID, WorkspaceID: h.global, State: "active", VersionID: ref.VersionID, Tools: []string{"Claude"}}}); err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := repoWithWorktree(t)
+	res, _ := h.env.Exclude(api.ActionRequest{Action: api.ActionExclude, ItemID: ref.ItemID, WorkspaceID: h.project(repo), DryRun: true})
 	if !strings.Contains(res.Refused, "Claude can only exclude whole files") {
-		t.Fatalf("block rule: %q", res.Refused)
+		t.Fatalf("%q", res.Refused)
 	}
 }
 
