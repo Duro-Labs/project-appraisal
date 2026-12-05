@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"appraisal/internal/catalog"
+	"appraisal/internal/envfs"
 	"github.com/Duro-Labs/project-appraisal/agent-inventory/scan"
 )
 
@@ -117,6 +119,13 @@ func (l *local) ingest(item scan.Item) error {
 			return skip("unreadable: " + err.Error())
 		}
 	}
+	if item.Kind == "rule" && body != nil {
+		var err error
+		body, err = stripManagedRuleBlocks(body)
+		if err != nil {
+			return skip("unreadable: " + err.Error())
+		}
+	}
 	tools, reason := classify(candidate{Kind: item.Kind, Tool: item.Provider, Name: item.Name, Scope: item.Scope, Path: item.Path, Also: item.Also, RunBy: item.RunBy, Global: item.Global, Plugin: item.Plugin, Body: body})
 	if reason != "" {
 		return skip(reason)
@@ -148,6 +157,9 @@ func (l *local) ingest(item scan.Item) error {
 		if err != nil {
 			return skip("unreadable: " + err.Error())
 		}
+		if item.Kind == "rule" && body != nil {
+			file.Content = body
+		}
 		files = []catalog.File{file}
 	}
 	name := itemName(item)
@@ -170,6 +182,26 @@ func (l *local) ingest(item scan.Item) error {
 		}
 	}
 	return nil
+}
+
+func stripManagedRuleBlocks(body []byte) ([]byte, error) {
+	if !bytes.Contains(body, []byte("<!-- appraisal:item")) && !bytes.Contains(body, []byte("<!-- /appraisal:item")) {
+		return body, nil
+	}
+	doc, err := envfs.ParseBlocks(body)
+	if err != nil {
+		return nil, err
+	}
+	if len(doc.Blocks) == 0 {
+		return body, nil
+	}
+	out := make([]byte, 0, len(body))
+	start := 0
+	for _, block := range doc.Blocks {
+		out = append(out, body[start:block.Start]...)
+		start = block.End
+	}
+	return append(out, body[start:]...), nil
 }
 
 func (l *local) sectioned(item scan.Item, base catalog.Finding, body []byte, tools []string) (bool, error) {

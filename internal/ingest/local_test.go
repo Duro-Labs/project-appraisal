@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"appraisal/internal/catalog"
@@ -142,5 +143,48 @@ func TestScanRecordsItemsAndReasons(t *testing.T) {
 	again, err := Scan(c, cfg)
 	if err != nil || again.NewItems != 0 || again.NewVersions != 0 || len(again.SourceIDs) != 1 || again.SourceIDs[0] != report.SourceIDs[0] {
 		t.Fatalf("rescan=%+v err=%v", again, err)
+	}
+}
+
+func TestIngestStripsManagedBlocks(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, ".claude")
+	project := filepath.Join(root, "work", "example-app")
+	globalPath := filepath.Join(claude, "CLAUDE.md")
+	projectPath := filepath.Join(project, "AGENTS.md")
+	writeFixture(t, globalPath, "<!-- appraisal:item rule:one -->\nManaged.\n<!-- /appraisal:item -->\n", 0o644)
+	writeFixture(t, projectPath, "# My notes\n<!-- appraisal:item rule:one -->\nManaged.\n<!-- /appraisal:item -->\nKeep this.\n", 0o644)
+	c := testCatalog(t)
+	_, err := Scan(c, LocalConfig{Host: "test-host", Scan: scan.Config{ClaudeHome: claude, Workspaces: []string{project}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reason string
+	if err := c.DB().QueryRow(`SELECT reason FROM catalog_findings WHERE path=?`, globalPath).Scan(&reason); err != nil || reason != reasonEmpty {
+		t.Fatalf("global finding reason=%q err=%v", reason, err)
+	}
+	var versionID int64
+	if err := c.DB().QueryRow(`SELECT version_id FROM catalog_findings WHERE path=?`, projectPath).Scan(&versionID); err != nil {
+		t.Fatal(err)
+	}
+	files, err := c.VersionFiles(versionID)
+	if err != nil || len(files) != 1 || string(files[0].Content) != "# My notes\nKeep this.\n" {
+		t.Fatalf("project files=%+v err=%v", files, err)
+	}
+}
+
+func TestIngestMalformedMarkersUnreadable(t *testing.T) {
+	root := t.TempDir()
+	claude := filepath.Join(root, ".claude")
+	path := filepath.Join(claude, "CLAUDE.md")
+	writeFixture(t, path, "# My notes\n<!-- appraisal:item rule:one -->\nUnclosed.\n", 0o644)
+	c := testCatalog(t)
+	_, err := Scan(c, LocalConfig{Host: "test-host", Scan: scan.Config{ClaudeHome: claude}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reason string
+	if err := c.DB().QueryRow(`SELECT reason FROM catalog_findings WHERE path=?`, path).Scan(&reason); err != nil || !strings.HasPrefix(reason, "unreadable:") {
+		t.Fatalf("finding reason=%q err=%v", reason, err)
 	}
 }
