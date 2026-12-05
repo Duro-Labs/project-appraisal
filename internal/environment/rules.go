@@ -25,6 +25,11 @@ type ruleEdit struct {
 	exists        bool
 }
 
+type ruleTarget struct {
+	path  string
+	tools []string
+}
+
 func (e *Env) projectRule(action string, item catalog.ItemInfo, ws catalog.WorkspaceInfo, p catalog.Placement, activate bool) (*plan, error) {
 	pl := &plan{action: action, keys: []catalog.PlacementKey{{ItemID: item.ID, WorkspaceID: ws.ID}}}
 	refuse := func(format string, args ...any) (*plan, error) {
@@ -167,8 +172,13 @@ func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.Wor
 		pl.refused = fmt.Sprintf(format, args...)
 		return pl, nil
 	}
-	if !slices.Equal(p.Tools, []string{"Codex"}) || !slices.Contains(item.Tools, "Codex") {
-		return refuse("project rule placement for these tools is not ready yet")
+	for _, tool := range p.Tools {
+		if !slices.Contains(item.Tools, tool) {
+			return refuse("%s is not written for %s", item.Name, tool)
+		}
+		if tool != "Claude" && tool != "Codex" && tool != "Cursor" {
+			return refuse("project rule placement for %s is not supported", tool)
+		}
 	}
 	if strings.HasSuffix(item.Name, ".rules") {
 		return refuse("Codex execution policy rules are not projected")
@@ -186,26 +196,39 @@ func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.Wor
 			return nil, err
 		}
 	}
-	targets := []string{}
+	targetMap := map[string][]string{}
 	if activate {
 		for _, path := range ws.Paths {
 			if info, err := os.Stat(path); err == nil && info.IsDir() {
-				targets = append(targets, filepath.Join(path, "AGENTS.md"))
+				for _, tool := range p.Tools {
+					name := "AGENTS.md"
+					if tool == "Claude" {
+						name = "CLAUDE.md"
+					}
+					target := filepath.Join(path, name)
+					if !slices.Contains(targetMap[target], tool) {
+						targetMap[target] = append(targetMap[target], tool)
+					}
+				}
 			} else {
 				pl.warnings = append(pl.warnings, fmt.Sprintf("workspace path %s is missing; skipped", path))
 			}
 		}
 	} else {
 		for _, row := range rows {
-			if row.Active && !slices.Contains(targets, row.Target) {
-				targets = append(targets, row.Target)
+			if row.Active {
+				targetMap[row.Target] = row.Tools
 			}
 		}
 	}
-	if len(targets) == 0 && activate {
+	if len(targetMap) == 0 && activate {
 		return refuse("%s has no workspace path on disk", ws.Name)
 	}
-	slices.Sort(targets)
+	targets := []ruleTarget{}
+	for path, tools := range targetMap {
+		targets = append(targets, ruleTarget{path: path, tools: tools})
+	}
+	slices.SortFunc(targets, func(a, b ruleTarget) int { return strings.Compare(a.path, b.path) })
 	var body []byte
 	if activate {
 		files, err := e.Catalog.VersionFiles(p.VersionID)
@@ -217,7 +240,8 @@ func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.Wor
 		}
 		body = files[0].Content
 	}
-	for _, target := range targets {
+	for _, targetInfo := range targets {
+		target := targetInfo.path
 		checkout, _, ok := scan.Checkout(target)
 		if !ok {
 			return refuse("%s is not in a git checkout", target)
@@ -282,12 +306,12 @@ func (e *Env) projectRuleProject(pl *plan, item catalog.ItemInfo, ws catalog.Wor
 				found := false
 				for i := range rows {
 					if rows[i].Target == target && rows[i].Key == item.Key {
-						rows[i].Tools, rows[i].Block, rows[i].Created, rows[i].Active = []string{"Codex"}, string(block), created, true
+						rows[i].Tools, rows[i].Block, rows[i].Created, rows[i].Active = targetInfo.tools, string(block), created, true
 						found = true
 					}
 				}
 				if !found {
-					rows = append(rows, catalog.RuleBlock{Tools: []string{"Codex"}, Target: target, Key: item.Key, Block: string(block), Created: created, Active: true})
+					rows = append(rows, catalog.RuleBlock{Tools: targetInfo.tools, Target: target, Key: item.Key, Block: string(block), Created: created, Active: true})
 				}
 			}
 		} else {

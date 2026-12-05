@@ -3,6 +3,7 @@ package environment
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -213,5 +214,48 @@ func TestTwoProjectRulesShareOneTarget(t *testing.T) {
 	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: second.ItemID, WorkspaceID: ws}))
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("target remains: %v", err)
+	}
+}
+
+func TestProjectRuleUsesClaudeAndCodexTargets(t *testing.T) {
+	f := newFixture(t)
+	repo, worktree := repoWithWorktree(t)
+	ws := f.project(repo, worktree)
+	path := f.ruleFile(".agents/RULES.md", fixtureRules)
+	ref := f.ingestRules("RULES.md", path, "Claude", "Codex")["rule:RULES.md#house-rules"]
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: ws, Tools: []string{"Claude", "Codex"}}))
+	for _, dir := range []string{repo, worktree} {
+		for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
+			body, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil || !strings.Contains(string(body), "# House rules") {
+				t.Fatalf("%s/%s=%q err=%v", dir, name, body, err)
+			}
+		}
+	}
+	f.ok(f.env.Deactivate(api.ActionRequest{Action: api.ActionDeactivate, ItemID: ref.ItemID, WorkspaceID: ws}))
+	for _, dir := range []string{repo, worktree} {
+		for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+				t.Fatalf("%s/%s remains: %v", dir, name, err)
+			}
+		}
+	}
+}
+
+func TestProjectCodexAndCursorShareOneBlock(t *testing.T) {
+	f := newFixture(t)
+	repo, _ := repoWithWorktree(t)
+	ws := f.project(repo)
+	path := f.ruleFile(".agents/runtime/codex.md", "# Shared note\n")
+	ref := f.ingestRules("runtime/codex.md", path, "Codex", "Cursor")["rule:runtime/codex.md"]
+	f.ok(f.env.Activate(api.ActionRequest{Action: api.ActionAddToProject, ItemID: ref.ItemID, WorkspaceID: ws, Tools: []string{"Codex", "Cursor"}}))
+	body, err := os.ReadFile(filepath.Join(repo, "AGENTS.md"))
+	if err != nil || strings.Count(string(body), "<!-- appraisal:item ") != 1 {
+		t.Fatalf("target=%q err=%v", body, err)
+	}
+	p, _ := f.c.Placement(ref.ItemID, ws)
+	rows, err := f.c.RuleBlocks(p.ID)
+	if err != nil || len(rows) != 1 || !slices.Equal(rows[0].Tools, []string{"Codex", "Cursor"}) {
+		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
 }
