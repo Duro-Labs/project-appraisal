@@ -34,6 +34,16 @@ Global hook placements manage individual entries in Claude's `settings.json` and
 
 The CLI equivalent is `appraisal env take-over global --kind hook` for a dry run, or `appraisal env take-over global --kind hook --apply` to write.
 
+## Plugins and project exclusion
+
+Claude plugins are switched by members of `enabledPlugins`: Global placements own a member in `~/.claude/settings.json`, project placements one in each worktree's `.claude/settings.local.json`. Ownership is the exact member; every other byte of the file, including hook entries, is left as it is. Codex and Cursor plugins are not managed. `Take over plugins` claims each `true` member naming an installed catalog plugin in place, without writing; `false` members are listed and left alone. An owned member drifts as `missing`, `changed` or `unreadable`.
+
+An item active in Global can be excluded from one project with `Exclude from project`, for the tools whose capability the item panel shows as supported: a Claude plugin gets `"<plugin>": false` in `enabledPlugins`, a Claude skill `"<skill>": "off"` in `skillOverrides`. Both go into the project's `.claude/settings.local.json`; a tracked copy of that file is refused, and an untracked one is added to `.git/info/exclude`. Rules and memories are reported unsupported until their Global layout gives Claude a whole file to exclude. `Undo exclusion` removes what the exclusion added. The capability table is at `GET /api/capabilities`.
+
+    ./appraisal env take-over global --kind plugin                    # dry run; add --apply to write
+    ./appraisal env exclude plugin:NAME@MARKET /path/to/project      # dry run; add --apply to write
+    ./appraisal env unexclude plugin:NAME@MARKET /path/to/project --apply
+
 Reads `~/.claude/projects` plus any archived copies unpacked to `<data>/archives/claude/<name>/projects` (a session already present live is never replaced by its archived copy), `$CODEX_HOME` (default `~/.codex`) and every Hermes profile `state.db` under `$HERMES_HOME` (default `$XDG_DATA_HOME/hermes` if present, else `~/.hermes`), all read-only. Writes only `$XDG_DATA_HOME/project-appraisal/appraisal.db` (default `~/.local/share/project-appraisal/`).
 
 Optional Obsidian Vault connector following the [hoard](https://github.com/Duro-Labs/hoard) layout: it groups non-code sessions by Vault subject folder and links sessions that wrote the same Vault note. The root comes from `--vault <root>`, `APPRAISAL_VAULT=<root>`, or hoard's `HOARD_VAULT_ROOT`; off by default. Only session cards (prompt excerpts, file names, branch) are sent to TypeSafe JEV; the key comes from `TYPESAFE_API_KEY` or Hermes's `.env`.
